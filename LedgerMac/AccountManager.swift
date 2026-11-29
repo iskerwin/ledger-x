@@ -143,7 +143,7 @@ private struct AccountEditor: View {
                     TextField(LS("显示名称"), text: $form.name)
                     TextField(LS("限定币种"), text: $form.currencies, prompt: Text("CNY,USD"))
                     Picker(LS("批次方法"), selection: $form.booking) {
-                        ForEach(AccountForm.bookings, id: \.self) { Text($0.isEmpty ? LS("默认") : $0).tag($0) }
+                        ForEach(AccountForm.bookings(keeping: baseline.booking), id: \.self) { Text($0.isEmpty ? LS("默认") : $0).tag($0) }
                     }
                     if form.account.hasPrefix("Assets:") {
                         monthlyDay(LS("核对日"), selection: $form.statementDay)
