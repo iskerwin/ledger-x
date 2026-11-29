@@ -19,7 +19,8 @@ func adzukiRead(root: String, paths: Set<String>?, read: @escaping (String) thro
 /// so editing works on them as on LedgerKit's own; their order is LedgerKit's (date, kind, then as read).
 public func loadLedgerAdzuki(root: String = "main.bean", listFiles: (() -> [String])? = nil, readFile: @escaping (String) throws -> String) -> Ledger {
     let (l, texts) = adzukiRead(root: root, paths: listFiles.map { Set($0()) }, read: readFile)
-    return AdzukiAssembly(l, root: root, texts: texts).ledger()
+    var a = AdzukiAssembly(l, root: root, texts: texts)
+    return a.ledger()
 }
 
 /// a repository path from one of adzuki's ("/ledger/a.bean" → "a.bean")
@@ -161,7 +162,8 @@ private struct AdzukiAssembly {
             return s
         }
         // each day's balances first, as typeOrder; otherwise in the order they are in
-        let events = (L.txns.map { ($0, 0) } + L.balances.map { ($0, 1) }).enumerated().sorted { a, b in
+        let steps: [(Entry, Int)] = L.txns.map { ($0, 0) } + L.balances.map { ($0, 1) }
+        let events: [(Entry, Int)] = steps.enumerated().sorted { (a: (offset: Int, element: (Entry, Int)), b: (offset: Int, element: (Entry, Int))) -> Bool in
             let x = a.element.0, y = b.element.0
             if x.date != y.date { return x.date < y.date }
             if a.element.1 != b.element.1 { return a.element.1 > b.element.1 }
@@ -314,7 +316,7 @@ private struct AdzukiAssembly {
         case let .transaction(flag, payee, narration, tags, links, postings):
             e.flag = flag; e.payee = payee ?? ""; e.hasPayee = payee != nil; e.narration = narration
             e.tags = Self.written(tags, "#", text); e.links = Self.written(links, "^", text)
-            e.postings = self.postings(postings, d.source.flatMap(source))
+            e.postings = self.postings(postings, d.source.flatMap { sources[repoPath($0.file)] })
         case let .event(kind, description): e.name = kind; e.eventDescription = description
         case let .query(name, queryString): e.name = name; e.query = queryString
         case let .note(account, comment, _, _): e.account = account; e.comment = comment
