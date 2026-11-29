@@ -1991,6 +1991,66 @@ final class EditInteractionTests: XCTestCase {
         }
     }
 
+    /// A card opened in place moves up to the top of the page, and back down when it closes: on the way up it was at
+    /// the top at once (the card in the stacks and the one drawn over them were matched, and did not move)
+    func testAnOpenedCardMovesToTheTop() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures").path
+        // slowed to 4 s, straight: the card is seen on its way
+        app.launchEnvironment = ["LEDGER_DEMO": fixture, "LEDGER_TAB": "accounts", "LEDGER_LANG": "zh",
+                                 "LEDGER_EXTRA": fixture + "/bank-extra.bean", "LEDGER_SLOW_CARDS": "1"]
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-ledger.card.style", "card"]
+        app.launch()
+        XCTAssertTrue(app.buttons["全部"].waitForExistence(timeout: 20))
+        app.buttons["全部"].tap()
+        let names = ["Assets:Bank:CGB", "Assets:Bank:Example"]
+        let found = names.map { app.descendants(matching: .any)["account.card." + $0].firstMatch }
+        XCTAssertTrue(found[0].waitForExistence(timeout: 5) && found[1].exists)
+        // CGB, the red card (广发), is the one behind: its strip shows
+        let start = found[0].frame, strip = found[1].frame.minY - start.minY
+        XCTAssertGreaterThan(strip, 20)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: start.midX, dy: start.minY + strip / 2)).tap()
+        let opening = shots(app, for: 4.5)
+        let close = app.navigationBars.buttons["关闭"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let open = app.descendants(matching: .any).matching(identifier: "account.card.Assets:Bank:CGB").allElementsBoundByIndex.first { $0.isHittable }
+        guard let top = open?.frame else { return XCTFail("the open card at the top") }
+        // between where the card was and where it ends up, below it at the top: only the card on its way is there
+        XCTAssertGreaterThan(start.minY, top.maxY + 40)
+        let way = CGPoint(x: start.minX + 12, y: (top.maxY + start.minY) / 2)
+        XCTAssertTrue(opening.contains { red($0, at: way, in: app) }, "the card moves up to the top")
+        close.tap()
+        let closing = shots(app, for: 4.5)
+        XCTAssertTrue(closing.contains { red($0, at: way, in: app) }, "the card moves back down")
+    }
+
+    /// the screen, again and again for a while
+    private func shots(_ app: XCUIApplication, for seconds: TimeInterval) -> [XCUIScreenshot] {
+        var out: [XCUIScreenshot] = []
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end { out.append(XCUIScreen.main.screenshot()) }
+        return out
+    }
+
+    /// most of a small square around a point is the red of 广发's card
+    private func red(_ shot: XCUIScreenshot, at point: CGPoint, in app: XCUIApplication) -> Bool {
+        guard let image = shot.image.cgImage else { return false }
+        let scale = CGFloat(image.width) / app.windows.firstMatch.frame.width
+        let side = 6
+        guard let crop = image.cropping(to: CGRect(x: Int(point.x * scale), y: Int(point.y * scale), width: side, height: side)) else { return false }
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        pixels.withUnsafeMutableBytes { bytes in
+            let context = CGContext(data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        let reds = stride(from: 0, to: pixels.count, by: 4).filter { i in
+            Int(pixels[i]) > 150 && Int(pixels[i + 1]) < 100 && Int(pixels[i + 2]) < 100
+        }
+        return reds.count * 2 > side * side
+    }
+
     /// 持仓、均价、现价 of an open holding each sit in the middle of their third
     func testHoldingStatsAreCentred() {
         let extra = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/holdings-extra.bean").path
