@@ -536,7 +536,7 @@ final class FolderSaveTests: XCTestCase {
         let before = try XCTUnwrap(loadLedger(folder: folder))
         let path = "docs/Assets/Bank/2026-10-31.statement.pdf"
         let save = try folderSave([], before: before, main: "main.bean", folder: folder, blobs: [(path, Data("%PDF".utf8))]).get()
-        XCTAssertEqual(save.after.ledger.documents.compactMap(\.path), [path])
+        XCTAssertEqual(try XCTUnwrap(save.after).ledger.documents.compactMap(\.path), [path])
     }
 
     func testACurrencyCheckCommodityAsksForIsDeclared() throws {
