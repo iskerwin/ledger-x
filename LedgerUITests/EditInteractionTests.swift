@@ -1875,6 +1875,182 @@ final class EditInteractionTests: XCTestCase {
         XCTAssertEqual(empty.height, spent.height, accuracy: 0.5)
     }
 
+    /// 订阅管理 keeps its subscriptions as a stack of cards: the ones behind show the same strip, the front one is
+    /// whole, and a card behind opens its own subscription in place; closing puts every card back
+    func testSubscriptionsStackAsCards() {
+        checkSubscriptionStack(textSize: nil)
+    }
+
+    func testSubscriptionsStackAsCardsAtLargeText() {
+        checkSubscriptionStack(textSize: "UICTContentSizeCategoryXXXL")
+    }
+
+    private func checkSubscriptionStack(textSize: String?) {
+        let extra = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/subs-extra.bean").path
+        let app = launchTab("reports", textSize: textSize, env: ["LEDGER_EXTRA": extra])
+        let subs = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "订阅管理")).firstMatch
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "年度回顾")).firstMatch.waitForExistence(timeout: 20))
+        for _ in 0..<6 { if subs.exists && subs.isHittable { break }; app.swipeUp() }
+        subs.tap()
+        let names = ["Example News", "Example Cloud", "Netflix"]
+        let found = names.map { app.descendants(matching: .any)["sub.card." + $0].firstMatch }
+        // at a large text size the stacks start below the screen, where the List has not made them yet
+        XCTAssertTrue(app.navigationBars["订阅管理"].waitForExistence(timeout: 5))
+        for _ in 0..<6 {
+            guard !(found[0].exists && found[0].isHittable && found[2].exists && found[2].isHittable) else { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(found[0].waitForExistence(timeout: 5))
+        // in order of the next charge, which moves with today: taken from the top down
+        let cards = zip(names, found.map(\.frame)).sorted { $0.1.minY < $1.1.minY }
+        let frames = cards.map(\.1)
+        // one under another, each behind showing the same strip and the front one taller than a strip
+        let first = frames[1].minY - frames[0].minY, second = frames[2].minY - frames[1].minY
+        XCTAssertGreaterThan(first, 20)
+        XCTAssertEqual(first, second, accuracy: 1)
+        XCTAssertGreaterThan(frames[2].height, first * 2)
+        XCTAssertEqual(frames[0].width, frames[2].width, accuracy: 1)
+        // the strip of a card behind is its own: it opens that subscription in place, as Wallet's cards do
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frames[0].midX, dy: frames[0].minY + first / 2)).tap()
+        XCTAssertTrue(app.navigationBars[cards[0].0].waitForExistence(timeout: 5))
+        let close = app.navigationBars.buttons["关闭"]
+        XCTAssertTrue(close.exists)
+        XCTAssertTrue(app.staticTexts["扣费方式"].waitForExistence(timeout: 5))
+        // the open card at the top, above its subscription
+        // the stacks stay laid out, unseen, under the open page (where each card goes back to): the open card is
+        // the one that can be tapped
+        let open = app.descendants(matching: .any).matching(identifier: "sub.card." + cards[0].0).allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(open)
+        XCTAssertLessThan(open?.frame.maxY ?? .infinity, app.staticTexts["扣费方式"].firstMatch.frame.minY)
+        // closing puts every card back where it was
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        for (name, before) in cards {
+            let card = app.descendants(matching: .any)["sub.card." + name].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5))
+            XCTAssertEqual(card.frame.minY, before.minY, accuracy: 1, name)
+            XCTAssertEqual(card.frame.height, before.height, accuracy: 1, name)
+        }
+    }
+
+    /// 账户 with 卡面 keeps each group as a stack of cards, as 订阅管理 does: the card behind shows its strip, the
+    /// front one is whole, a strip opens its own account in place, and closing puts every card back
+    func testAccountsStackAsCards() {
+        checkAccountStack(textSize: nil)
+    }
+
+    func testAccountsStackAsCardsAtLargeText() {
+        checkAccountStack(textSize: "UICTContentSizeCategoryXXXL")
+    }
+
+    private func checkAccountStack(textSize: String?) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures").path
+        app.launchEnvironment = ["LEDGER_DEMO": fixture, "LEDGER_TAB": "accounts", "LEDGER_LANG": "zh",
+                                 "LEDGER_EXTRA": fixture + "/bank-extra.bean"]
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-ledger.card.style", "card"]
+            + (textSize.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+        app.launch()
+        let all = app.buttons["全部"]
+        XCTAssertTrue(all.waitForExistence(timeout: 20))
+        // the tab is remembered: start from 全部
+        all.tap()
+        // two bank accounts: one stack
+        let names = ["Assets:Bank:CGB", "Assets:Bank:Example"]
+        let found = names.map { app.descendants(matching: .any)["account.card." + $0].firstMatch }
+        for _ in 0..<6 {
+            guard !(found[0].exists && found[0].isHittable && found[1].exists && found[1].isHittable) else { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(found[0].waitForExistence(timeout: 5))
+        let cards = zip(names, found.map(\.frame)).sorted { $0.1.minY < $1.1.minY }
+        let frames = cards.map(\.1)
+        // the one behind shows its strip, the front one is whole
+        let strip = frames[1].minY - frames[0].minY
+        XCTAssertGreaterThan(strip, 20)
+        XCTAssertGreaterThan(frames[1].height, strip * 2)
+        XCTAssertEqual(frames[0].width, frames[1].width, accuracy: 1)
+        // the strip of the card behind opens that account in place, with its register under it
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frames[0].midX, dy: frames[0].minY + strip / 2)).tap()
+        let close = app.navigationBars.buttons["关闭"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let register = app.buttons["查看明细"].firstMatch
+        XCTAssertTrue(register.waitForExistence(timeout: 5))
+        let open = app.descendants(matching: .any).matching(identifier: "account.card." + cards[0].0).allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(open)
+        XCTAssertLessThan(open?.frame.maxY ?? .infinity, register.frame.minY)
+        // closing puts every card back where it was
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        for (name, before) in cards {
+            let card = app.descendants(matching: .any)["account.card." + name].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5))
+            XCTAssertEqual(card.frame.minY, before.minY, accuracy: 1, name)
+            XCTAssertEqual(card.frame.height, before.height, accuracy: 1, name)
+        }
+    }
+
+    /// A card opened in place moves up to the top of the page, and back down when it closes: on the way up it was at
+    /// the top at once (the card in the stacks and the one drawn over them were matched, and did not move)
+    func testAnOpenedCardMovesToTheTop() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures").path
+        // slowed to 4 s, straight: the card is seen on its way
+        app.launchEnvironment = ["LEDGER_DEMO": fixture, "LEDGER_TAB": "accounts", "LEDGER_LANG": "zh",
+                                 "LEDGER_EXTRA": fixture + "/bank-extra.bean", "LEDGER_SLOW_CARDS": "1"]
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-ledger.card.style", "card"]
+        app.launch()
+        XCTAssertTrue(app.buttons["全部"].waitForExistence(timeout: 20))
+        app.buttons["全部"].tap()
+        let names = ["Assets:Bank:CGB", "Assets:Bank:Example"]
+        let found = names.map { app.descendants(matching: .any)["account.card." + $0].firstMatch }
+        XCTAssertTrue(found[0].waitForExistence(timeout: 5) && found[1].exists)
+        // CGB, the red card (广发), is the one behind: its strip shows
+        let start = found[0].frame, strip = found[1].frame.minY - start.minY
+        XCTAssertGreaterThan(strip, 20)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: start.midX, dy: start.minY + strip / 2)).tap()
+        let opening = shots(app, for: 4.5)
+        let close = app.navigationBars.buttons["关闭"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let open = app.descendants(matching: .any).matching(identifier: "account.card.Assets:Bank:CGB").allElementsBoundByIndex.first { $0.isHittable }
+        guard let top = open?.frame else { return XCTFail("the open card at the top") }
+        // between where the card was and where it ends up, below it at the top: only the card on its way is there
+        XCTAssertGreaterThan(start.minY, top.maxY + 40)
+        let way = CGPoint(x: start.minX + 12, y: (top.maxY + start.minY) / 2)
+        XCTAssertTrue(opening.contains { red($0, at: way, in: app) }, "the card moves up to the top")
+        close.tap()
+        let closing = shots(app, for: 4.5)
+        XCTAssertTrue(closing.contains { red($0, at: way, in: app) }, "the card moves back down")
+    }
+
+    /// the screen, again and again for a while
+    private func shots(_ app: XCUIApplication, for seconds: TimeInterval) -> [XCUIScreenshot] {
+        var out: [XCUIScreenshot] = []
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end { out.append(XCUIScreen.main.screenshot()) }
+        return out
+    }
+
+    /// most of a small square around a point is the red of 广发's card
+    private func red(_ shot: XCUIScreenshot, at point: CGPoint, in app: XCUIApplication) -> Bool {
+        guard let image = shot.image.cgImage else { return false }
+        let scale = CGFloat(image.width) / app.windows.firstMatch.frame.width
+        let side = 6
+        guard let crop = image.cropping(to: CGRect(x: Int(point.x * scale), y: Int(point.y * scale), width: side, height: side)) else { return false }
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        pixels.withUnsafeMutableBytes { bytes in
+            let context = CGContext(data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        let reds = stride(from: 0, to: pixels.count, by: 4).filter { i in
+            Int(pixels[i]) > 150 && Int(pixels[i + 1]) < 100 && Int(pixels[i + 2]) < 100
+        }
+        return reds.count * 2 > side * side
+    }
+
     /// 持仓、均价、现价 of an open holding each sit in the middle of their third
     func testHoldingStatsAreCentred() {
         let extra = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/holdings-extra.bean").path

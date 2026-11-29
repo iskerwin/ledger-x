@@ -42,6 +42,12 @@ extension Store {
         return catIcon(catOf(s.account))
     }
 
+    /// a subscription's card: drawn for the service it is for, else in its category's picked colour or one of its own
+    func subFace(_ s: Subscription) -> (subject: FaceSubject, tint: Color) {
+        let tint = pickedTint(s.account) ?? CategoryPalette.color(stableColorSlot(s.name, count: CategoryPalette.colors.count))
+        return (.subscription(link: s.link, name: s.name, payee: s.payee, symbol: subIcon(s)), tint)
+    }
+
     /// subscriptions and candidates for the current ledger, computed once per rebuild
     var subs: [Subscription] {
         guard let L = L else { return [] }
@@ -211,27 +217,29 @@ struct SubDueRow: View {
 
 struct SubscriptionsView: View {
     @Environment(Store.self) var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing: SubDraft?
     @State private var demoDetail: String?
+    @State private var opening = CardOpening()
 
     var body: some View {
         Group {
-            if let L = store.L { list(L) } else { PageLoading() }
+            if let L = store.L { page(L) } else { PageLoading() }
         }
-        .refreshable { await store.refresh() }
         .navigationTitle(LS("订阅管理"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: SubCalendarDest()) { Image(systemName: "calendar") }
-                    .accessibilityLabel(LS("订阅日历"))
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { editing = SubDraft(currency: store.L?.base ?? "CNY") } label: { Image(systemName: "plus") }
-                    .accessibilityLabel(LS("添加订阅"))
+            if opening.key == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: SubCalendarDest()) { Image(systemName: "calendar") }
+                        .accessibilityLabel(LS("订阅日历"))
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { editing = SubDraft(currency: store.L?.base ?? "CNY") } label: { Image(systemName: "plus") }
+                        .accessibilityLabel(LS("添加订阅"))
+                }
             }
         }
+        .cardStacks(opening)
         .sheet(item: $editing) { SubEditSheet(draft: $0) }
         .navigationDestination(item: $demoDetail) { SubscriptionDetailView(name: $0) }
         .task {
@@ -241,19 +249,54 @@ struct SubscriptionsView: View {
         }
     }
 
-    private func list(_ L: Ledger) -> some View {
-        let all = store.subs
+    /// the stacks, and over them the open card's subscription (`CardOpening`): its page under the stacks, so the cards
+    /// coming back pass over it, and its card over them
+    private func page(_ L: Ledger) -> some View {
         let today = Day.today()
-        let active = all.filter { $0.status == .active }.sorted { $0.nextCharge(onOrAfter: today) < $1.nextCharge(onOrAfter: today) }
+        let all = store.subs
+        let cards = SubCards(all, today: today)
+        let open = opening.key.flatMap { link in all.first { $0.link == link } }
+        return ZStack(alignment: .top) {
+            if let open {
+                VStack(spacing: 0) {
+                    // its card's place: the card itself is drawn on top, where it moves to
+                    openCard(open, today: today).hidden().accessibilityHidden(true)
+                    SubscriptionDetailView(name: open.name, close: { opening.close() })
+                }
+                .transition(.opacity)
+            }
+            stacks(L, active: cards.active, inactive: cards.inactive, today: today)
+                .allowsHitTesting(opening.key == nil)
+                .accessibilityHidden(opening.key != nil)
+            if let open, opening.landed {
+                Button { opening.close() } label: { SubCard(s: open, today: today) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("sub.card." + open.name)
+                    .openCard(opening)
+            }
+        }
+        // deleted, or gone with a refresh: back to the stacks at once
+        .onChange(of: open == nil) { _, gone in if gone && opening.key != nil { opening.reset() } }
+    }
+
+    private func openCard(_ s: Subscription, today: String) -> some View {
+        SubCard(s: s, today: today, still: true).modifier(OpenCardPlace())
+    }
+
+    /// the page under the cards: drawn outside a List, so the cards are whole (a List cuts the corners of a row at a
+    /// section's edge rounder than a card's) and one moves to the top over the rest (`CardMove`)
+    private func stacks(_ L: Ledger, active: [Subscription], inactive: [Subscription], today: String) -> some View {
+        let all = store.subs
         let misplaced = store.misplacedSubLines.count
-        let inactive = all.filter { $0.status != .active }
         let due = subscriptionsDue(L, today: today, subs: all)
         let monthly = active.reduce(0.0) { $0 + (toCNY(L, $1.monthly, $1.currency) ?? 0) }
         let year = String(today.prefix(4))
         let paidThisYear = all.reduce(0.0) { $0 + (toCNY(L, $1.paid(in: year), $1.currency) ?? 0) }
         let cands = store.subCandidates
-        return List {
-            Section {
+        // while one is open the rest of the page goes, the cards go down below the screen
+        let rest = opening.key == nil ? 1.0 : 0
+        return ScrollView {
+            VStack(alignment: .leading, spacing: AppSpacing.summary) {
                 Card(padding: AppSpacing.summary) {
                     VStack(alignment: .leading, spacing: AppSpacing.content) {
                         VStack(alignment: .leading, spacing: AppSpacing.detail) {
@@ -268,105 +311,98 @@ struct SubscriptionsView: View {
                         ], alignment: .center)
                     }
                 }
-                .cardRow()
-            }
-            if misplaced > 0 {
-                Section {
-                    Button { tidy() } label: {
-                        Label(LS("把 %@ 条订阅记录移到 %@", misplaced, store.layout.subscriptionsPath), systemImage: "tray.and.arrow.down").labelStyle(ControlLabelStyle())
-                    }
-                } footer: {
-                    Text(LS("订阅记录集中放在单独的文件里，主文件只保留 include；移动在一次提交中完成。文件名可在 设置 → 仓库结构 中修改。"))
-                }
-            }
-            if !due.isEmpty {
-                Section(LS("待记账")) { ForEach(due) { SubDueRow(due: $0) } }
-            }
-            if !cands.isEmpty {
-                Section {
-                    ForEach(cands) { c in
-                        HStack(spacing: AppSpacing.control) {
-                            VStack(alignment: .leading, spacing: AppSpacing.detail) {
-                                Text(c.payee)
-                                Text(LS("%@ · %@ 笔 · %@ 起", c.period.name, c.count, c.first)).font(.caption).foregroundStyle(.secondary)
+                .opacity(rest)
+                if misplaced > 0 {
+                    GroupedSection {
+                        GroupedRow {
+                            Button { tidy() } label: {
+                                Label(LS("把 %@ 条订阅记录移到 %@", misplaced, store.layout.subscriptionsPath), systemImage: "tray.and.arrow.down").labelStyle(ControlLabelStyle())
                             }
-                            Spacer()
-                            Text(money(c.amount, c.currency)).monospacedDigit().sensitive()
-                            Button { editing = SubDraft(c) } label: { Label(LS("加入"), systemImage: "plus").labelStyle(ControlLabelStyle()) }.rowButton()
                         }
-                        .rowActions { Button { store.ignoreCandidate(c) } label: { Label(LS("忽略"), systemImage: "eye.slash") }.tint(.gray) }
+                    } header: {
+                        EmptyView()
+                    } footer: {
+                        Text(LS("订阅记录集中放在单独的文件里，主文件只保留 include；移动在一次提交中完成。文件名可在 设置 → 仓库结构 中修改。"))
                     }
-                } header: {
-                    Text(LS("发现可能的订阅"))
-                } footer: {
-                    HintFooter(LS("同一收付款方按固定周期扣费的交易。加入后会把这些交易关联到订阅。"), tip: LS("左滑可忽略。"), .swipe)
+                    .opacity(rest)
                 }
+                if !due.isEmpty {
+                    GroupedSection {
+                        ForEach(Array(due.enumerated()), id: \.element.id) { i, d in
+                            if i > 0 { GroupedDivider() }
+                            GroupedRow { SubDueRow(due: d) }
+                        }
+                    } header: {
+                        Text(LS("待记账"))
+                    }
+                    .opacity(rest)
+                }
+                if !cands.isEmpty {
+                    GroupedSection {
+                        ForEach(Array(cands.enumerated()), id: \.element.id) { i, c in
+                            if i > 0 { GroupedDivider() }
+                            candidateRow(c)
+                        }
+                    } header: {
+                        Text(LS("发现可能的订阅"))
+                    } footer: {
+                        HintFooter(LS("同一收付款方按固定周期扣费的交易。加入后会把这些交易关联到订阅。"), tip: LS("长按可忽略。"), .hold)
+                    }
+                    .opacity(rest)
+                }
+                VStack(alignment: .leading, spacing: AppSpacing.detail) {
+                    stackHeader(LS("订阅中")).opacity(rest)
+                    if active.isEmpty {
+                        GroupedSection {
+                            GroupedRow { EmptyAdd(text: LS("还没有订阅。也可以在交易详情里选择「加入订阅管理」。"), title: LS("添加订阅")) { editing = SubDraft(currency: store.L?.base ?? "CNY") } }
+                        } header: { EmptyView() }
+                        .opacity(rest)
+                    } else { SubCardStack(subs: active, today: today) }
+                }
+                if !inactive.isEmpty {
+                    VStack(alignment: .leading, spacing: AppSpacing.detail) {
+                        stackHeader(LS("已暂停 / 已取消")).opacity(rest)
+                        SubCardStack(subs: inactive, today: today)
+                    }
+                }
+                statsSection(all, L, today).opacity(rest)
             }
-            Section {
-                if active.isEmpty { EmptyAdd(text: LS("还没有订阅。也可以在交易详情里选择「加入订阅管理」。"), title: LS("添加订阅")) { editing = SubDraft(currency: store.L?.base ?? "CNY") } }
-                ForEach(active) { s in row(s, L, today) }
-            } header: {
-                Text(LS("订阅中"))
-            }
-            if !inactive.isEmpty {
-                Section(LS("已暂停 / 已取消")) { ForEach(inactive) { s in row(s, L, today) } }
-            }
-            statsSection(all, L, today)
+            .padding(.horizontal, AppSpacing.content)
+            .padding(.vertical, AppSpacing.control)
         }
+        .refreshable { await store.refresh() }
         .listChanges(store.version)
-        .listSectionSpacing(.compact)
+    }
+
+    private func stackHeader(_ title: String) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            .padding(.horizontal, AppSpacing.content)
+    }
+
+    /// a payee charged on a regular cycle: 加入 makes it a subscription; held, 忽略 (no swipe outside a List)
+    private func candidateRow(_ c: SubCandidate) -> some View {
+        GroupedRow {
+            HStack(spacing: AppSpacing.control) {
+                VStack(alignment: .leading, spacing: AppSpacing.detail) {
+                    Text(c.payee)
+                    Text(LS("%@ · %@ 笔 · %@ 起", c.period.name, c.count, c.first)).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(money(c.amount, c.currency)).monospacedDigit().sensitive()
+                Button { editing = SubDraft(c) } label: { Label(LS("加入"), systemImage: "plus").labelStyle(ControlLabelStyle()) }.rowButton()
+            }
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+        .contentShape(.contextMenuPreview, Rectangle())
+        .contextMenu {
+            Button { store.ignoreCandidate(c) } label: { Label(LS("忽略"), systemImage: "eye.slash") }
+                .onAppear { Learned.hold.mark() }
+        }
     }
 
     private func tidy() {
         guard let ops = store.moveSubLinesOps(), !ops.isEmpty else { return }
         Task { await store.commit(ops, word: LS("已整理订阅记录")) }
-    }
-
-    private func row(_ s: Subscription, _ L: Ledger, _ today: String) -> some View {
-        let next = s.nextCharge(onOrAfter: today)
-        let alerts = subscriptionAlerts(s, today: today)
-        let when: String
-        if s.status == .active {
-            when = s.period.name + " · " + LS("下次 %@（%@）", next, daysText(next, today: today))
-        } else {
-            var tail = s.statusDate
-            if let u = s.until, u >= today { tail = LS("可用至 %@", u) }
-            when = s.period.name + " · " + s.status.name + " · " + tail
-        }
-        let count = s.periodCharges.count
-        let countLine = LS("已扣 %@ 期 · 累计 %@", count, money(s.totalPaid, s.currency, 0))
-        // each by its category's icon (as on its detail page), so they tell apart at a glance; paused or ended grey
-        let icon = s.status == .active ? store.subIcon(s) : s.status == .paused ? "pause" : "xmark"
-        let tint: Color = s.status == .active ? .purple : .gray
-        // charged today or tomorrow: the icon breathes
-        let dueSoon = s.status == .active && next >= today && next <= Day.shift(today, 1)
-        return NavigationLink(value: SubDetailDest(name: s.name)) {
-            HStack(spacing: AppSpacing.icon) {
-                IconBadge(symbol: icon, color: tint, size: 30)
-                    .symbolEffect(.pulse, options: .repeating, isActive: dueSoon && !reduceMotion)
-                VStack(alignment: .leading, spacing: AppSpacing.detail) {
-                    HStack(spacing: AppSpacing.detail) {
-                        Text(s.name)
-                        if !alerts.isEmpty { Image(systemName: "exclamationmark.circle.fill").font(.caption).foregroundStyle(Color.warn) }
-                    }
-                    Text(when).font(.caption).foregroundStyle(.secondary)
-                    Text(countLine).font(.caption2).foregroundStyle(.secondary).sensitive()
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: AppSpacing.detail) {
-                    Text(money(s.amount, s.currency)).monospacedDigit()
-                    if s.period != .monthly {
-                        Text(LS("月均 %@", money(s.monthly, s.currency))).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
-                    }
-                }
-                .sensitive()
-            }
-        }
-        .rowActions(edge: .leading) {
-            if s.status == .active {
-                Button { store.recordSubscription(s) } label: { Label(LS("记一笔"), systemImage: "plus.circle") }.tint(Color.jade)
-            }
-        }
     }
 
     @ViewBuilder
@@ -377,15 +413,23 @@ struct SubscriptionsView: View {
             let total = max(rows.reduce(0) { $0 + $1.value }, 1)
             let y = Int(today.prefix(4)) ?? 2026
             let years = (0..<3).map { String(y - $0) }
-            Section(LS("统计")) {
-                ForEach(rows, id: \.key) { r in
-                    CatBar(name: acctZH(r.key) ?? leaf(r.key), sub: nil, value: r.value, frac: r.value / total,
-                           share: Int((r.value / total * 100).rounded()), chevron: nil)
+            GroupedSection {
+                ForEach(Array(rows.enumerated()), id: \.element.key) { i, r in
+                    if i > 0 { GroupedDivider() }
+                    GroupedRow {
+                        CatBar(name: acctZH(r.key) ?? leaf(r.key), sub: nil, value: r.value, frac: r.value / total,
+                               share: Int((r.value / total * 100).rounded()), chevron: nil)
+                    }
                 }
                 ForEach(years, id: \.self) { yr in
-                    LabeledContent(LS("%@ 年订阅支出", yr), value: money(all.reduce(0.0) { $0 + (toCNY(L, $1.paid(in: yr), $1.currency) ?? 0) }, L.base, 0))
-                        .sensitive()
+                    GroupedDivider()
+                    GroupedRow {
+                        LabeledContent(LS("%@ 年订阅支出", yr), value: money(all.reduce(0.0) { $0 + (toCNY(L, $1.paid(in: yr), $1.currency) ?? 0) }, L.base, 0))
+                            .sensitive()
+                    }
                 }
+            } header: {
+                Text(LS("统计"))
             }
         }
     }
@@ -403,6 +447,9 @@ private func byCategory(_ subs: [Subscription], _ L: Ledger) -> [(key: String, v
 struct SubscriptionDetailView: View {
     @Environment(Store.self) var store
     let name: String
+    /// opened in place from 订阅管理's stacks: closes back into them
+    var close: (() -> Void)? = nil
+    @State private var editingFace = false
     @State private var editing: SubDraft?
     @State private var stateChange: SubStatus?
     @State private var linking = false
@@ -429,8 +476,17 @@ struct SubscriptionDetailView: View {
         let next = s.nextCharge(onOrAfter: today)
         let alerts = subscriptionAlerts(s, today: today)
         let charges = Array(s.charges.reversed())
-        return List {
-            hero(s, today: today, next: next)
+        return VStack(spacing: 0) {
+            // drawn as a bank card, so outside the List (which would cut it round at the section's edge); opened in
+            // place, 订阅管理 draws it, where it moves to
+            if close == nil { hero(s, today: today, next: next).modifier(OpenCardPlace()) }
+            details(s, today: today, next: next, alerts: alerts, charges: charges)
+        }
+        .background(Color(.systemGroupedBackground))
+    }
+
+    private func details(_ s: Subscription, today: String, next: String, alerts: [SubAlert], charges: [SubCharge]) -> some View {
+        List {
             infoSection(s)
             if !alerts.isEmpty {
                 Section(LS("需要留意")) {
@@ -470,9 +526,25 @@ struct SubscriptionDetailView: View {
                 Text(LS("左滑变更记录可撤销。「调价或更改」会新增一条带生效日期的记录，保留历史；「修正记录」直接修改最近一条，用于改正填错的内容。"))
             }
         }
-        .safeAreaInset(edge: .bottom) { actionBar(s) }
-        .toolbar(.hidden, for: .tabBar)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { moreMenu(s, next: next) } }
+        .safeAreaInset(edge: .bottom) {
+            // opened in place: its actions are in ⋯, as Wallet shows a pass on its own
+            if close == nil { actionBar(s) }
+        }
+        .modifier(HidesTabBar(on: close == nil))
+        .navigationBarBackButtonHidden(close != nil)
+        .toolbar {
+            if let close {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { close() } label: { Image(systemName: "xmark") }.accessibilityLabel(LS("关闭"))
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) { moreMenu(s, next: next) }
+        }
+        .sheet(isPresented: $editingFace) {
+            let face = store.subFace(s)
+            FaceStyleSheet(subject: face.subject, title: s.name, tint: face.tint)
+                .tint(Color.jadeInk).environment(\.locale, AppLanguage.current.locale)
+        }
         .listSectionSpacing(.compact)
         .confirmationDialog(LS("删除订阅「%@」？", name), isPresented: $confirmDelete, titleVisibility: .visible) {
             let n = s.charges.filter { $0.txn.links.contains(s.link) }.count
@@ -488,40 +560,38 @@ struct SubscriptionDetailView: View {
         }
     }
 
-    /// as a transaction's detail: the icon, the name, what it costs each period, where it stands, the totals
+    /// its card: the name and where it stands, what it costs each period, the totals
     private func hero(_ s: Subscription, today: String, next: String) -> some View {
         let statusText = s.status.name + " · " + s.statusDate + (s.until.map { $0 >= today ? " · " + LS("可用至 %@", $0) : "" } ?? "")
-        return Section {
-            VStack(spacing: AppSpacing.icon) {
-                Image(systemName: store.subIcon(s))
-                    .font(.system(size: 26))
-                    .foregroundStyle(Color.jadeInk)
-                    .frame(width: 60, height: 60)
-                    .background(Color.jade.soft, in: Circle())
-                Text(s.name).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
-                Text(money(s.amount, s.currency))
-                    .heroAmount().monospacedDigit()
-                    .rollingNumber(s.amount)
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                    .sensitive()
-                Text(s.period.name).font(.footnote).foregroundStyle(.secondary)
-                Text(s.status == .active ? LS(s.manual ? "下次续费 %@（%@）" : "下次扣费 %@（%@）", next, daysText(next, today: today)) : statusText)
-                    .font(.subheadline).foregroundStyle(s.status == .active ? Color.secondary : Color.warn)
-                HStack(alignment: .top, spacing: AppSpacing.control) {
-                    Figure(label: LS("累计已付"), value: money(s.totalPaid, s.currency, 0))
-                    Spacer()
-                    Figure(label: LS("今年"), value: money(s.paid(in: String(today.prefix(4))), s.currency, 0))
-                    Spacer()
-                    Figure(label: LS("扣费次数"), value: "\(s.periodCharges.count)", alignment: .trailing)
+        let face = store.subFace(s)
+        return FaceCard(subject: face.subject, title: s.name, tint: face.tint, real: true) { _ in
+            VStack(alignment: .leading, spacing: AppSpacing.control) {
+                VStack(alignment: .leading, spacing: AppSpacing.detail) {
+                    Text(s.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(s.status == .active ? LS(s.manual ? "下次续费 %@（%@）" : "下次扣费 %@（%@）", next, daysText(next, today: today)) : statusText)
+                        .font(.caption).opacity(0.8).lineLimit(1)
                 }
-                .padding(.top, AppSpacing.icon)
+                VStack(alignment: .leading, spacing: AppSpacing.detail) {
+                    Text(s.period.name).font(.caption)
+                    Text(money(s.amount, s.currency))
+                        .heroAmount().monospacedDigit()
+                        .rollingNumber(s.amount)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .sensitive()
+                }
+                // the totals at the card's foot
+                Spacer(minLength: 0)
+                Rectangle().fill(.primary.opacity(0.18)).frame(height: 1).accessibilityHidden(true)
+                HStack(alignment: .top, spacing: AppSpacing.control) {
+                    SubFigure(label: LS("累计已付"), value: money(s.totalPaid, s.currency, 0))
+                    Spacer(minLength: 0)
+                    SubFigure(label: LS("今年"), value: money(s.paid(in: String(today.prefix(4))), s.currency, 0))
+                    Spacer(minLength: 0)
+                    SubFigure(label: LS("扣费次数"), value: "\(s.periodCharges.count)", alignment: .trailing)
+                }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, AppSpacing.content)
-            .padding(.horizontal, AppSpacing.content)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-            .cardRow()
         }
+        .grayscale(s.status == .active ? 0 : 1)
     }
 
     /// 分类, 付款账户, how it is paid, since when
@@ -590,7 +660,15 @@ struct SubscriptionDetailView: View {
 
     /// the everyday actions at the bottom, as on a transaction
     private func actionBar(_ s: Subscription) -> some View {
-        let items: [ActionRow.Item] = s.status == .active ? [
+        ActionRow(size: .large, items: actionItems(s))
+            .padding(.horizontal, AppSpacing.content)
+            .padding(.top, AppSpacing.icon)
+            .padding(.bottom, AppSpacing.icon)
+            .background(.bar)
+    }
+
+    private func actionItems(_ s: Subscription) -> [ActionRow.Item] {
+        s.status == .active ? [
             ActionRow.Item(title: s.manual ? LS("记一笔续费") : LS("记一笔扣费"), systemImage: "plus.circle", emphasis: .primary) { store.recordSubscription(s) },
             ActionRow.Item(title: LS("调价或更改"), systemImage: "slider.horizontal.3") { editing = SubDraft(s, mode: .change) },
         ] : [
@@ -598,16 +676,19 @@ struct SubscriptionDetailView: View {
                 var d = SubDraft(s, mode: .change); d.status = .active; editing = d
             },
         ]
-        return ActionRow(size: .large, items: items)
-            .padding(.horizontal, AppSpacing.content)
-            .padding(.top, AppSpacing.icon)
-            .padding(.bottom, AppSpacing.icon)
-            .background(.bar)
     }
 
     /// everything else, as a transaction's ⋯
     private func moreMenu(_ s: Subscription, next: String) -> some View {
         Menu {
+            // opened in place there is no bar under it: its buttons are here
+            if close != nil {
+                ForEach(Array(actionItems(s).enumerated()), id: \.offset) { _, a in
+                    Button { a.action() } label: { Label(a.title, systemImage: a.systemImage) }
+                }
+                Button { editingFace = true } label: { Label(LS("编辑卡面"), systemImage: "paintbrush") }
+                Divider()
+            }
             if s.status == .active {
                 Button { editing = SubDraft(dueOf: s) } label: { Label(LS("调整到期日"), systemImage: "calendar.badge.clock") }
                 Button { skip(s, next) } label: { Label(LS("跳过下一期（%@）", next), systemImage: "forward.end") }
@@ -677,7 +758,8 @@ struct SubscriptionDetailView: View {
 
     private func delete(_ s: Subscription, unlink: Bool) {
         let ops = subscriptionDeleteOps(s, unlink: unlink)
-        Task { if await store.commit(ops, word: LS("已删除")) { dismiss() } }
+        // opened in place: 订阅管理 goes back to its stacks by itself once it is gone
+        Task { if await store.commit(ops, word: LS("已删除")), close == nil { dismiss() } }
     }
 
     private func undo(_ item: SubTimelineItem, _ s: Subscription) {
@@ -712,6 +794,14 @@ struct SubscriptionDetailView: View {
 }
 
 // MARK: - pause / cancel
+
+/// hides the tab bar on a page pushed over it; not on one opened in place, which would move the page under it
+private struct HidesTabBar: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.toolbar(.hidden, for: .tabBar) } else { content }
+    }
+}
 
 struct SubStateSheet: View {
     @Environment(Store.self) var store
