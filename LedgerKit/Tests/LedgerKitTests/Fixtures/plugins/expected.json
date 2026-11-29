@@ -36,13 +36,12 @@
   ]
  },
  "leafonly": [
-  "Assets:Savings",
   "Expenses:Food"
  ],
  "missing_commodities": [
   "JPY",
-  "GBP",
-  "EUR"
+  "EUR",
+  "GBP"
  ],
  "prices": [
   [
