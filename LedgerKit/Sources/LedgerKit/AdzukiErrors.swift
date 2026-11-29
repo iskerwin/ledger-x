@@ -42,7 +42,7 @@ final class AdzukiErrors {
             let c = g[0]
             e = firstUse[c].map { LedgerError(entry: $0, msg: Said.missingCommodity(c)) } ?? LedgerError(file: nil, line: nil, msg: Said.missingCommodity(c))
             e.fix = .declareCommodity(c)
-        } else if message.hasPrefix("Duplicate entry: "), let x = entry, let o = repeats[ObjectIdentifier(x)] {
+        } else if message.hasPrefix("Duplicate entry"), let x = entry, let o = repeats[ObjectIdentifier(x)] {
             e.msg = Said.duplicate(of: o)
         } else if let g = m(#"Non-leaf account '(.+)' has postings on it"#) {
             e.msg = Said.leafOnly(g[0])

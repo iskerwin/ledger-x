@@ -44,7 +44,9 @@ final class AdzukiLoadTests: XCTestCase {
     func testErrorsInTheAppsWords() {
         let opens = "2026-01-01 open Assets:Cash CNY\n2026-01-01 open Expenses:Food\n"
         let spend = "2026-01-02 * \"x\"\n  Expenses:Food  10.00 CNY\n  Assets:Cash\n"
-        func errors(_ text: String) -> [LedgerError] { Self.adzuki(text).errors.filter { !$0.soft } }
+        // an error holds its entry weakly: the ledgers stay while they're looked at
+        var kept: [Ledger] = []
+        func errors(_ text: String) -> [LedgerError] { let L = Self.adzuki(text); kept.append(L); return L.errors.filter { !$0.soft } }
         func said(_ text: String) -> [String] { errors(text).map(\.msg) }
 
         let unknown = errors("2026-01-01 open Assets:Cash\n" + spend)
@@ -79,7 +81,7 @@ final class AdzukiLoadTests: XCTestCase {
 
         XCTAssertEqual(said("2026-01-01 open Assets:USD\n2026-01-01 open Assets:Cash\n2026-01-02 * \"x\"\n  Assets:USD  1.00 USD @ -7 CNY\n  Assets:Cash  -7.00 CNY\n"),
                        [Said.negativePrice("-7 CNY")])
-        XCTAssertEqual(said("2026-01-01 open Assets:S\n2026-01-01 open Assets:Cash\n2026-01-02 * \"sell\"\n  Assets:S  -1 HOOL {20 USD}\n  Assets:Cash  20 USD\n"),
+        XCTAssertEqual(said("2026-01-01 open Assets:S\n2026-01-01 open Assets:Cash\n2026-01-01 * \"buy\"\n  Assets:S  1 HOOL {10 USD}\n  Assets:Cash  -10 USD\n2026-01-02 * \"sell\"\n  Assets:S  -1 HOOL {20 USD}\n  Assets:Cash  20 USD\n"),
                        [Said.noLot("Assets:S", "HOOL", "20 USD")])
         // a quote left open runs to the next one (Beancount 3.2.3: Invalid token: 'Shop"')
         XCTAssertTrue(said(opens + "2026-01-02 * \"Shop\" \"Unclosed\n  Expenses:Food  1.00 CNY\n  Assets:Cash\n" + spend.replacingOccurrences(of: "\"x\"", with: "\"Shop\" \"After\""))
@@ -89,7 +91,10 @@ final class AdzukiLoadTests: XCTestCase {
     /// documents folders the app cannot look through are what it cannot do, not faults in the ledger
     func testDocumentsFoldersOutOfReach() {
         let text = "option \"documents\" \"docs\"\noption \"documents\" \"/Users/me/docs\"\n"
-        let unlisted = loadLedgerAdzuki(root: "main.bean") { _ in text }.errors
+        let unlisted = loadLedgerAdzuki(root: "main.bean") { p in
+            guard p == "main.bean" else { throw CocoaError(.fileNoSuchFile) }
+            return text
+        }.errors
         XCTAssertEqual(Set(unlisted.map(\.msg)), [Said.documentsUnlisted(), Said.documentsAbsolute("/Users/me/docs")])
         XCTAssertTrue(unlisted.allSatisfy(\.soft))
         let listed = Self.adzuki(text).errors
