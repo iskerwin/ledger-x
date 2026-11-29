@@ -35,6 +35,19 @@ typealias US = Unicode.Scalar
 let FLAGS: Set<String> = ["*", "!", "&", "#", "?", "%", "P", "S", "T", "C", "U", "R", "M"]
 
 func scalars(_ s: String) -> [US] { Array(s.unicodeScalars) }
+/// the character a backslash and `c` stand for inside a Beancount string, as Beancount 3.2.0 reads them: \n \t \r
+/// \f \b are those control characters, any other is `c` itself (\" a quote, \\ a backslash, \a an a)
+func unescaped(_ c: US) -> US {
+    switch c {
+    case "n": return "\n"
+    case "t": return "\t"
+    case "r": return "\r"
+    case "f": return "\u{0C}"
+    case "b": return "\u{08}"
+    default: return c
+    }
+}
+
 func str(_ a: ArraySlice<US>) -> String { var v = String.UnicodeScalarView(); v.append(contentsOf: a); return String(v) }
 func str(_ a: [US]) -> String { str(a[...]) }
 
@@ -104,10 +117,8 @@ final class Scan {
         var j = i + 1
         while j < s.count {
             let c = s[j]
-            // like Beancount: \" is a quote; any other backslash pair (\\, \n, \t) stays as it is written
             if c == "\\", j + 1 < s.count {
-                if s[j + 1] != "\"" { out.append(c) }
-                out.append(s[j + 1])
+                out.append(unescaped(s[j + 1]))
                 j += 2
                 continue
             }

@@ -22,21 +22,33 @@ final class SyntaxTests: XCTestCase {
         XCTAssertEqual(t.postings.count, 2)
     }
 
-    /// Inside quotes Beancount turns only \" into "; \\, \n and \t stay as they are written (bean-check 3: the
-    /// narration below reads `say "hi" a\\b tab\tx`). Text the app writes reads back the same.
-    func testOnlyAnEscapedQuoteIsUnescaped() {
+    /// Inside quotes Beancount 3.2.0 reads \" as a quote, \\ as a backslash, \n \t \r \f \b as those control
+    /// characters and any other backslash pair as its second character (the narration below is `say "hi" a\b tab`,
+    /// a tab, `x`; `\a` is `a`). Before, LedgerKit kept every pair but \" as written.
+    func testEscapesReadAsBeancount() {
         let L = loadLedger(root: "main.bean") { _ in #"""
         2026-01-01 open Assets:Bank CNY
         2026-01-01 open Expenses:Food
         2026-01-02 * "Pay\"ee" "say \"hi\" a\\b tab\tx"
           Expenses:Food  1.00 CNY
           Assets:Bank
+        2026-01-03 note Assets:Bank "n\n r\r f\f b\b a\a sp\ end"
         """# }
         XCTAssertTrue(L.errors.isEmpty, L.errors.map { $0.msg }.joined(separator: "; "))
         XCTAssertEqual(L.txns.first?.payee, "Pay\"ee")
-        XCTAssertEqual(L.txns.first?.narration, #"say "hi" a\\b tab\tx"#)
-        // a backslash typed in the app is written as it is, only quotes are escaped
-        XCTAssertEqual(quoted(#"C:\files "x""#), #""C:\files \"x\"""#)
+        XCTAssertEqual(L.txns.first?.narration, "say \"hi\" a\\b tab\tx")
+        XCTAssertEqual(L.notes.first?.comment, "n\n r\r f\u{0C} b\u{08} aa sp end")
+    }
+
+    /// What the app writes reads back as it was typed: a backslash used to be written bare, and Beancount drops it
+    /// (`"C:\files"` reads `C:files`)
+    func testTextWrittenReadsBack() {
+        XCTAssertEqual(quoted(#"C:\files "x""#), #""C:\\files \"x\"""#)
+        for s in [#"C:\files"#, #"a\b"#, #"\"#, "tab\tx", "two\nlines", #"q"x"#, #"\""#, "\u{0C}\u{08}\r"] {
+            let L = loadLedger(root: "main.bean") { _ in "2026-01-01 open Assets:Bank\n2026-01-02 note Assets:Bank \(quoted(s))\n" }
+            XCTAssertEqual(L.notes.first?.comment, s, quoted(s))
+            XCTAssertEqual(unquote(quoted(s)), s)
+        }
     }
 
     /// A lot's label may hold an escaped quote, a comma or a brace (bean-check 3 reads the labels `a"b, c` and `x}y`);
