@@ -32,8 +32,24 @@ public func fmtPostingLine(_ account: String, _ units: String?, _ currency: Stri
 }
 
 /// only quotes are escaped: Beancount reads every other backslash as it is
+/// `s` as a Beancount string that reads back as `s`: a backslash, a quote and the control characters Beancount
+/// unescapes are written escaped (a tab stays as it is: Beancount reads it back the same)
 public func quoted(_ s: String?) -> String {
-    "\"" + (s ?? "").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    var out = String.UnicodeScalarView()
+    out.append("\"")
+    for c in (s ?? "").unicodeScalars {
+        switch c {
+        case "\\": out.append(contentsOf: "\\\\".unicodeScalars)
+        case "\"": out.append(contentsOf: "\\\"".unicodeScalars)
+        case "\n": out.append(contentsOf: "\\n".unicodeScalars)
+        case "\r": out.append(contentsOf: "\\r".unicodeScalars)
+        case "\u{0C}": out.append(contentsOf: "\\f".unicodeScalars)
+        case "\u{08}": out.append(contentsOf: "\\b".unicodeScalars)
+        default: out.append(c)
+        }
+    }
+    out.append("\"")
+    return String(out)
 }
 
 private let plainMetaRE = try! NSRegularExpression(pattern: #"^(\d{4}-\d{2}-\d{2}|TRUE|FALSE|-?[\d.]+(\s+[A-Z][A-Z0-9'._-]*)?)$"#)
@@ -440,11 +456,11 @@ private let payeeMetaRE = try! NSRegularExpression(pattern: #"^([ \t]+payee:[ \t
 func unquote(_ q: String) -> String {
     var s = q
     if s.hasPrefix("\""), s.hasSuffix("\""), s.count >= 2 { s = String(s.dropFirst().dropLast()) }
-    var out = "", esc = false
-    for ch in s {
-        if esc { out.append(ch); esc = false } else if ch == "\\" { esc = true } else { out.append(ch) }
+    var out = String.UnicodeScalarView(), esc = false
+    for c in s.unicodeScalars {
+        if esc { out.append(unescaped(c)); esc = false } else if c == "\\" { esc = true } else { out.append(c) }
     }
-    return out
+    return String(out)
 }
 
 /// ranges of the quoted payees equal to `name`: on transaction headers, and in `payee:` metadata
