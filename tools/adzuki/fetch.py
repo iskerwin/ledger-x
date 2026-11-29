@@ -1,0 +1,66 @@
+"""Fetch the pinned adzuki release (release.json) into Parity/Vendor/, checking its SHA-256.
+
+Usage: uv run tools/adzuki/fetch.py
+
+adzuki is private: `gh` downloads the asset with its own login, or on CI with GH_TOKEN (the ADZUKI_TOKEN secret).
+Vendor/ then holds AdzukiFFI.xcframework/ and Sources/ (the Swift bindings and their packed reader).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+VENDOR = HERE / 'Parity' / 'Vendor'
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def gh_download(release: dict, into: Path) -> Path:
+    subprocess.run(['gh', 'release', 'download', release['tag'], '--repo', release['repo'],
+                    '--pattern', release['asset'], '--dir', str(into)], check=True)
+    return into / release['asset']
+
+
+def fetch(release: dict, vendor: Path = VENDOR, download=gh_download) -> bool:
+    """Put the release in `vendor`; False when it is already there. Raises on a wrong checksum."""
+    stamp = vendor / '.sha256'
+    if stamp.is_file() and stamp.read_text().strip() == release['sha256']:
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        zipped = download(release, Path(tmp))
+        got = sha256(zipped)
+        if got != release['sha256']:
+            raise ValueError(f"{release['asset']} {release['tag']}: SHA-256 {got}, release.json pins {release['sha256']}")
+        with zipfile.ZipFile(zipped) as z:
+            for name in z.namelist():
+                if name.startswith('/') or '..' in Path(name).parts:
+                    raise ValueError(f'unsafe path in {release["asset"]}: {name}')
+            shutil.rmtree(vendor, ignore_errors=True)
+            vendor.mkdir(parents=True)
+            z.extractall(vendor)
+    stamp.write_text(release['sha256'] + '\n')
+    return True
+
+
+def main() -> int:
+    release = json.loads((HERE / 'release.json').read_text())
+    fresh = fetch(release)
+    print(f"adzuki {release['tag']}: {'fetched' if fresh else 'already there'} in {VENDOR.relative_to(HERE.parents[1])}")
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
