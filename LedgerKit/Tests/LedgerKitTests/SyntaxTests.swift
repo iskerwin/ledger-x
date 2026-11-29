@@ -90,8 +90,9 @@ final class SyntaxTests: XCTestCase {
         XCTAssertEqual(t.postings.map { $0.meta.items.map(\.0) }, [["lesskey"], ["samekey"]])
     }
 
-    /// A negative price is an error in Beancount (bean-check 3: "Negative prices are not allowed" for the price line;
-    /// the `@ -7` posting is reported too), and it is never used to convert
+    /// A negative price is an error in Beancount, and it is never used to convert. Beancount 3.2.3 reports the `@ -7`
+    /// posting ("Negative prices are not allowed", line 5) and the transaction it leaves out of balance (line 4); the
+    /// price directive itself it reads without an error
     func testNegativePricesAreErrorsAndNotUsed() {
         let L = loadLedger(root: "main.bean") { _ in """
         2026-01-01 open Assets:Bank
@@ -101,7 +102,7 @@ final class SyntaxTests: XCTestCase {
           Assets:USD  1.00 USD @ -7 CNY
           Assets:Bank  7.00 CNY
         """ }
-        XCTAssertEqual(L.errors.filter { !$0.soft }.map(\.line), [3, 4])
+        XCTAssertEqual(L.errors.filter { !$0.soft }.map(\.line), [5, 4])
         XCTAssertNil(toCNY(L, 1, "USD"))
     }
 

@@ -3,9 +3,10 @@ import XCTest
 import Adzuki
 @testable import LedgerKit
 
-/// adzuki gives numbers as decimal strings; LedgerKit keeps a `Double` and the number of decimals it was written with
-/// (`digits`) and writes it back with `%.{digits}f`. This checks that trip on every number adzuki reads, books or
-/// works out for the fixture ledgers: units, costs, prices, balances, price directives and metadata.
+/// adzuki gives numbers as decimal strings; LedgerKit keeps the nearest `Double` and the number of decimals it was
+/// written with (`digits`), writes a number back into a ledger with `numText` and shows it with `toFixed` at those
+/// digits. This checks both trips on every number adzuki reads, books or works out for the fixture ledgers: units,
+/// costs, prices, balances and their tolerances, price directives and metadata.
 final class DecimalBoundaryTests: XCTestCase {
     static let ledgers = ["docs", "errors", "full", "money", "plugins", "realistic"]
 
@@ -20,8 +21,9 @@ final class DecimalBoundaryTests: XCTestCase {
             for n in Self.numbers(l) {
                 let exact = try XCTUnwrap(Decimal(string: n), "\(name): \(n)")
                 let d = try XCTUnwrap(Double(n), "\(name): \(n)")
-                let back = String(format: "%.\(Self.places(n))f", d)
-                XCTAssertEqual(Decimal(string: back), exact, "\(name): \(n) comes back as \(back)")
+                let written = numText(d), shown = toFixed(d, Self.places(n))
+                XCTAssertEqual(Decimal(string: written), exact, "\(name): \(n) is written back as \(written)")
+                XCTAssertEqual(Decimal(string: shown), exact, "\(name): \(n) is shown as \(shown)")
                 checked += 1
             }
         }
@@ -29,10 +31,11 @@ final class DecimalBoundaryTests: XCTestCase {
         XCTAssertGreaterThan(checked, 1000)
     }
 
-    /// the boundary's limit: 15 significant digits come back exactly, as written
-    func testFifteenSignificantDigitsComeBack() {
-        for n in ["999999999999.999", "-0.000000000000001", "123456789.012345", "0.687279", "1234567.89"] {
-            XCTAssertEqual(String(format: "%.\(Self.places(n))f", Double(n)!), n)
+    /// the boundary's limits: up to 15 significant digits and 10 decimals come back exactly, as written
+    func testTheLimitsComeBack() {
+        for n in ["999999999999.999", "-0.0000000001", "123456789.012345", "-0.687279", "1234567.89", "0.6872790"] {
+            XCTAssertEqual(toFixed(Double(n)!, Self.places(n)), n)
+            XCTAssertEqual(Decimal(string: numText(Double(n)!)), Decimal(string: n))
         }
     }
 
