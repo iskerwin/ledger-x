@@ -187,8 +187,6 @@ struct AccountEditView: View {
     private var fields: String { [openDate, currencies, booking, display, creditLimitText, allowNegative ? "1" : "", "\(statementDay)", "\(dueDay)"].joined(separator: "|") }
     private var acctName: String { isNew ? account.trimmed : (name ?? "") }
 
-    private static let bookings = ["", "STRICT", "FIFO", "LIFO", "HIFO", "AVERAGE", "NONE"]
-
     private var isNew: Bool { name == nil }
     private func openEntry(_ L: Ledger) -> Entry? { name.flatMap { n in L.entries.last { $0.type == .open && $0.account == n } } }
     private func closeEntry(_ L: Ledger) -> Entry? { name.flatMap { n in L.entries.last { $0.type == .close && $0.account == n } } }
@@ -248,7 +246,7 @@ struct AccountEditView: View {
     }
 
     private func basics(_ L: Ledger) -> some View {
-        let valid = isAccountName(account.trimmed) && Self.roots.contains(where: { account.trimmed.hasPrefix($0 + ":") })
+        let valid = validNewAccount(account.trimmed)
         let exists = isNew && L.accounts[account.trimmed].map { !$0.implicit } == true
         return Section {
             if isNew {
@@ -284,7 +282,7 @@ struct AccountEditView: View {
                     .focused($field, equals: .currencies).submitLabel(.done)
             }
             Picker(LS("批次方法"), selection: $booking) {
-                ForEach(Self.bookings, id: \.self) { b in Text(b.isEmpty ? LS("默认") : b).tag(b) }
+                ForEach(AccountForm.bookings(keeping: L.accounts[acctName]?.booking?.uppercased() ?? ""), id: \.self) { b in Text(b.isEmpty ? LS("默认") : b).tag(b) }
             }
             if acctName.hasPrefix("Liabilities:") {
                 LabeledContent(LS("信用额度")) {
@@ -429,7 +427,7 @@ struct AccountEditView: View {
     @ViewBuilder
     private func renameSection(_ L: Ledger, _ n: String) -> some View {
         let to = newName.trimmed
-        let valid = isAccountName(to) && to != n && AccountManagerView.roots.contains(where: { to.hasPrefix($0 + ":") }) && !to.hasPrefix(n + ":")
+        let valid = validNewAccount(to) && to != n && !to.hasPrefix(n + ":")
         let merge = valid && L.accounts[to].map { !$0.implicit } == true
         Section {
             TextField(n, text: $newName)

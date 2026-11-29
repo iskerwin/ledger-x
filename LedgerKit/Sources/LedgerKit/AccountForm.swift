@@ -3,7 +3,10 @@ import Foundation
 /// Editable open-directive fields, shared with the folder writer. Unmanaged metadata stays in the original directive.
 public struct AccountForm: Equatable {
     public static let roots = ["Assets", "Liabilities", "Income", "Expenses", "Equity"]
-    public static let bookings = ["", "STRICT", "FIFO", "LIFO", "HIFO", "AVERAGE", "NONE"]
+    /// AVERAGE is left out: Beancount 3 reads it but can't reduce with it
+    public static let bookings = ["", "STRICT", "FIFO", "LIFO", "HIFO", "NONE"]
+    /// the methods to choose from for an account set to `current`: an AVERAGE one keeps its own
+    public static func bookings(keeping current: String) -> [String] { current == "AVERAGE" ? bookings + [current] : bookings }
     public var account: String
     public var date: String
     public var name = ""
@@ -33,10 +36,10 @@ public struct AccountForm: Equatable {
             return .failure(FolderSaveError(message: tr("请输入有效的开立日期", "Enter a valid opening date")))
         }
         let account = account.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isAccountName(account), Self.roots.contains(where: { account.hasPrefix($0 + ":") }) else {
+        guard validNewAccount(account) else {
             return .failure(FolderSaveError(message: tr("请输入有效的账户名，如 Assets:Bank:Example", "Enter a valid account name, such as Assets:Bank:Example")))
         }
-        guard Self.bookings.contains(booking), (0...31).contains(statementDay), (0...31).contains(dueDay) else {
+        guard Self.bookings(keeping: booking).contains(booking), (0...31).contains(statementDay), (0...31).contains(dueDay) else {
             return .failure(FolderSaveError(message: tr("请检查批次方法和每月日期", "Check the booking method and monthly days")))
         }
         let parts = limit.split(whereSeparator: { $0.isWhitespace }).map(String.init)
