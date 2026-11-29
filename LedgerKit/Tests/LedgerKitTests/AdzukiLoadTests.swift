@@ -110,7 +110,9 @@ final class AdzukiLoadTests: XCTestCase {
         cmp("plugins", a.plugins.map { "\($0.0 ?? "") \($0.1 ?? "")" }, b.plugins.map { "\($0.0 ?? "") \($0.1 ?? "")" })
         // which lines have an error (the text is mapped later)
         func lines(_ L: Ledger) -> [String] { Set(L.errors.filter { !$0.soft }.map { "\($0.file ?? "-"):\($0.line ?? 0)" }).sorted() }
-        cmp("error lines", lines(a), lines(b))
+        let la = Set(lines(a)), lb = Set(lines(b))
+        for x in a.errors where !x.soft && !lb.contains("\(x.file ?? "-"):\(x.line ?? 0)") { out.append("\(name) error only LedgerKit \(x.file ?? "-"):\(x.line ?? 0) \(x.msg)") }
+        for x in b.errors where !la.contains("\(x.file ?? "-"):\(x.line ?? 0)") { out.append("\(name) error only adzuki \(x.file ?? "-"):\(x.line ?? 0) \(x.msg)") }
         // each entry's text is its lines in the file
         var texts: [String: [String]] = [:]
         for e in b.entries + b.txns where e.startLine >= 0 {

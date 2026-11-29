@@ -352,7 +352,7 @@ private struct AdzukiAssembly {
     /// adzuki's booked postings as LedgerKit's: the lots one reduction took become that one posting again, with the
     /// average cost; a posting with a cost or price keeps how it was written, from its line
     mutating func postings(_ ps: [Adzuki.Posting], _ text: SourceBytes?) -> [Posting] {
-        var out: [Posting] = []
+        var out: [(UInt32, Posting)] = []
         var last: (line: UInt32, posting: Posting)?
         for a in ps {
             let (meta, automatic) = Self.meta(a.meta)
@@ -380,7 +380,9 @@ private struct AdzukiAssembly {
                 let s = t.line(Int(a.line))
                 if s.contains("{") || s.contains("@") { written = parsePosting(trimEnd(stripComment(Array(s.unicodeScalars)))) }
             }
-            if let w = written, !automatic, w.units != nil { p.digits = w.digits }
+            // Beancount marks a posting whose cost or price it worked out as automatic too; LedgerKit only one whose
+            // units it filled in
+            if let w = written, w.units != nil { p.interpolated = false; p.digits = w.digits }
             switch a.cost {
             case let .cost(number, currency, date, label)?:
                 let c = written?.cost ?? CostSpec(totalBraces: false, raw: "")
@@ -404,10 +406,14 @@ private struct AdzukiAssembly {
                 }
                 p.price = x
             }
-            out.append(p)
+            out.append((a.line, p))
             last = (a.line, p)
         }
-        return out
+        // as written: Beancount's booking groups them by currency
+        return out.enumerated().sorted { x, y in
+            let lx = x.element.0 == 0 ? UInt32.max : x.element.0, ly = y.element.0 == 0 ? UInt32.max : y.element.0
+            return lx != ly ? lx < ly : x.offset < y.offset
+        }.map { $0.element.1 }
     }
 }
 
