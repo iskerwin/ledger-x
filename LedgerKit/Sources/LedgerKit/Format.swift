@@ -32,8 +32,24 @@ public func fmtPostingLine(_ account: String, _ units: String?, _ currency: Stri
 }
 
 /// only quotes are escaped: Beancount reads every other backslash as it is
+/// `s` as a Beancount string that reads back as `s`: a backslash, a quote and the control characters Beancount
+/// unescapes are written escaped (a tab stays as it is: Beancount reads it back the same)
 public func quoted(_ s: String?) -> String {
-    "\"" + (s ?? "").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    var out = String.UnicodeScalarView()
+    out.append("\"")
+    for c in (s ?? "").unicodeScalars {
+        switch c {
+        case "\\": out.append(contentsOf: "\\\\".unicodeScalars)
+        case "\"": out.append(contentsOf: "\\\"".unicodeScalars)
+        case "\n": out.append(contentsOf: "\\n".unicodeScalars)
+        case "\r": out.append(contentsOf: "\\r".unicodeScalars)
+        case "\u{0C}": out.append(contentsOf: "\\f".unicodeScalars)
+        case "\u{08}": out.append(contentsOf: "\\b".unicodeScalars)
+        default: out.append(c)
+        }
+    }
+    out.append("\"")
+    return String(out)
 }
 
 private let plainMetaRE = try! NSRegularExpression(pattern: #"^(\d{4}-\d{2}-\d{2}|TRUE|FALSE|-?[\d.]+(\s+[A-Z][A-Z0-9'._-]*)?)$"#)
@@ -324,7 +340,7 @@ public func applyOps(_ text0: String, path: String, ops: [Op], strict: Bool = fa
         switch op.kind {
         case .insert: text = insertEntry(text, op.text ?? "", op.date ?? "")
         case .link: text = addLinkToHeader(text, op) ?? text
-        case .include: if let l = op.line, !text.contains(l) { text = addInclude(text, l) }
+        case .include: if let l = op.line, !text.contains(l), !includeCovers(text, l) { text = addInclude(text, l) }
         case .remove:
             if let r = applyRemove(text, op) { text = r }
             else if strict { throw ConflictError(label: op.label ?? "") }
@@ -440,11 +456,11 @@ private let payeeMetaRE = try! NSRegularExpression(pattern: #"^([ \t]+payee:[ \t
 func unquote(_ q: String) -> String {
     var s = q
     if s.hasPrefix("\""), s.hasSuffix("\""), s.count >= 2 { s = String(s.dropFirst().dropLast()) }
-    var out = "", esc = false
-    for ch in s {
-        if esc { out.append(ch); esc = false } else if ch == "\\" { esc = true } else { out.append(ch) }
+    var out = String.UnicodeScalarView(), esc = false
+    for c in s.unicodeScalars {
+        if esc { out.append(unescaped(c)); esc = false } else if c == "\\" { esc = true } else { out.append(c) }
     }
-    return out
+    return String(out)
 }
 
 /// ranges of the quoted payees equal to `name`: on transaction headers, and in `payee:` metadata
@@ -529,6 +545,16 @@ public func addLinkToHeader(_ text: String, _ op: Op) -> String? {
     if lines[idx].split(whereSeparator: { $0 == " " || $0 == "\t" }).contains(where: { String($0) == lastWord }) { return text }
     lines[idx] = trimTrailing(lines[idx]) + add
     return lines.joined(separator: "\n")
+}
+
+/// whether a wildcard include in `text` already reads the file `line` includes (both relative to that file):
+/// Beancount globs every include, so a second line for it reads the file twice ("Duplicate filename parsed")
+func includeCovers(_ text: String, _ line: String) -> Bool {
+    guard let target = line.components(separatedBy: "\"").dropFirst().first else { return false }
+    let file = normalizePath(target)
+    return parseFile(text, file: "").includes.contains { inc in
+        inc.contains { "*?[".contains($0) } && !inc.hasPrefix("/") && globMatch(normalizePath(inc), file)
+    }
 }
 
 public func addInclude(_ text: String, _ line: String) -> String {
