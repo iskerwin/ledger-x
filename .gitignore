@@ -22,3 +22,6 @@ samples/
 *.xcresult/
 .DS_Store
 .venv/
+
+# adzuki release for tools/adzuki (the Adzuki package), from tools/adzuki/fetch.py
+tools/adzuki/Vendor/

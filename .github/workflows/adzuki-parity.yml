@@ -1,0 +1,29 @@
+# Compare LedgerKit with adzuki (Beancount's rules in Rust) on LedgerKit's fixtures. Not part of the gate: it reports
+# where the two disagree, while Ledger X moves to adzuki (docs/development/03, 工程与外部依赖). Runs by hand, and on
+# pushes that change tools/adzuki. Needs the ADZUKI_TOKEN secret: read access to iskerwin/adzuki's releases.
+name: Adzuki Parity
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ["tools/adzuki/**", ".github/workflows/adzuki-parity.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Select Xcode
+        run: bash tools/select_xcode.sh
+      - name: Fetch adzuki
+        env:
+          GH_TOKEN: ${{ secrets.ADZUKI_TOKEN }}
+        run: uv run tools/adzuki/fetch.py
+      - name: Compare
+        run: swift test --package-path tools/adzuki/Parity
