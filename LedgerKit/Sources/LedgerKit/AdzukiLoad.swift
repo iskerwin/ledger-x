@@ -19,12 +19,12 @@ func adzukiRead(root: String, paths: Set<String>?, read: @escaping (String) thro
 /// so editing works on them as on LedgerKit's own; their order is LedgerKit's (date, kind, then as read).
 public func loadLedgerAdzuki(root: String = "main.bean", listFiles: (() -> [String])? = nil, readFile: @escaping (String) throws -> String) -> Ledger {
     let (l, texts) = adzukiRead(root: root, paths: listFiles.map { Set($0()) }, read: readFile)
-    var a = AdzukiAssembly(l, root: root, texts: texts)
+    var a = AdzukiAssembly(l, root: root, texts: texts, listed: listFiles != nil)
     return a.ledger()
 }
 
 /// a repository path from one of adzuki's ("/ledger/a.bean" → "a.bean")
-private func repoPath(_ p: String) -> String { p.hasPrefix(Repo.base) ? String(p.dropFirst(Repo.base.count)) : p }
+func repoPath(_ p: String) -> String { p.hasPrefix(Repo.base) ? String(p.dropFirst(Repo.base.count)) : p }
 
 /// how many decimal places a number is written with ("1.50" → 2)
 private func places(_ n: String) -> Int {
@@ -65,7 +65,11 @@ private struct AdzukiAssembly {
     /// the lots each posting with a cost holds, one per lot it was booked against
     var lots: [ObjectIdentifier: [(units: Double, cost: LotCost)]] = [:]
 
-    init(_ l: Adzuki.Ledger, root: String, texts: [String: String]) {
+    /// the repository's files were listed
+    let listed: Bool
+
+    init(_ l: Adzuki.Ledger, root: String, texts: [String: String], listed: Bool) {
+        self.listed = listed
         self.l = l; self.root = root
         sources = texts.mapValues(SourceBytes.init)
         var order: [String: Int] = [:]
@@ -217,11 +221,13 @@ private struct AdzukiAssembly {
         // errors where they are, linked to the entry that starts on that line
         var at: [String: Entry] = [:]
         for e in L.entries + L.txns where at["\(e.file)|\(e.line)"] == nil { at["\(e.file)|\(e.line)"] = e }
+        let words = AdzukiErrors(L, root: root, listed: listed)
         L.errors = l.errors.map { x in
+            // `<check_commodity>`, `<load>` and the like name no file
             let file = x.file.hasPrefix("<") ? nil : repoPath(x.file)
             let line = x.line == 0 ? nil : Int(x.line)
-            if let f = file, let n = line, let e = at["\(f)|\(n)"] { return LedgerError(entry: e, msg: x.message) }
-            return LedgerError(file: file, line: line, msg: x.message)
+            let entry = file.flatMap { f in line.flatMap { at["\(f)|\($0)"] } }
+            return words.error(message: x.message, file: file, line: line, entry: entry)
         }
         buildRates(L)
         return L

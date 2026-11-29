@@ -36,6 +36,75 @@ final class AdzukiLoadTests: XCTestCase {
         XCTAssertEqual(L.txns.map(\.narration).sorted(), ["c", "d"])
     }
 
+    static func adzuki(_ text: String) -> Ledger {
+        loadLedgerAdzuki(root: "main.bean", listFiles: { ["main.bean"] }) { _ in text }
+    }
+
+    /// Beancount's errors in the app's words, one ledger each; a release whose wording changed fails here
+    func testErrorsInTheAppsWords() {
+        let opens = "2026-01-01 open Assets:Cash CNY\n2026-01-01 open Expenses:Food\n"
+        let spend = "2026-01-02 * \"x\"\n  Expenses:Food  10.00 CNY\n  Assets:Cash\n"
+        func errors(_ text: String) -> [LedgerError] { Self.adzuki(text).errors.filter { !$0.soft } }
+        func said(_ text: String) -> [String] { errors(text).map(\.msg) }
+
+        let unknown = errors("2026-01-01 open Assets:Cash\n" + spend)
+        XCTAssertEqual(unknown.map(\.msg), [Said.notOpened("Expenses:Food")])
+        XCTAssertEqual(unknown.map(\.accountMisuse), [true])
+        XCTAssertEqual(unknown.first?.entry?.type, .txn)
+        XCTAssertEqual(said("2026-01-01 open Assets:Cash\n2026-02-01 open Expenses:Food\n" + spend), [Said.notOpenUntil("Expenses:Food", "2026-02-01")])
+        XCTAssertEqual(said(opens + "2026-01-01 close Expenses:Food\n" + spend), [Said.closed("Expenses:Food", "2026-01-01")])
+        let currency = errors(opens + spend.replacingOccurrences(of: "CNY", with: "USD"))
+        XCTAssertEqual(currency.map(\.msg), [Said.notAllowed("Assets:Cash", "USD")])
+        XCTAssertEqual(currency.map(\.accountMisuse), [true])
+        XCTAssertEqual(said(opens + "2026-01-01 open Expenses:Food\n"), [Said.openedTwice("Expenses:Food")])
+        XCTAssertEqual(said(opens + "2026-01-03 close Assets:Bank\n"), [Said.closingUnopened("Assets:Bank")])
+        XCTAssertEqual(said(opens + "2026-01-02 * \"x\"\n  Expenses:Food  10.00 CNY\n  Assets:Cash  -9.00 CNY\n"), [Said.unbalanced("1.00 CNY")])
+
+        let failed = errors(opens + spend + "2026-01-03 balance Assets:Cash  5.00 CNY\n")
+        XCTAssertEqual(failed.map(\.msg), [Said.balanceFailed("Assets:Cash", expected: "5.00 CNY", got: "-10.00", diff: "-15.00")])
+        XCTAssertEqual(failed.map(\.balanceFailed), [true])
+        XCTAssertEqual(said(opens + "2026-01-01 open Equity:Opening\n2026-01-02 pad Assets:Cash Equity:Opening\n"), [Said.padUnused("Assets:Cash")])
+
+        let commodity = errors("plugin \"beancount.plugins.check_commodity\"\n" + opens + spend)
+        XCTAssertEqual(commodity.map(\.msg), [Said.missingCommodity("CNY")])
+        XCTAssertEqual(commodity.first?.fix, .declareCommodity("CNY"))
+        XCTAssertEqual(commodity.first?.entry?.type, .open, "on the first entry that uses it")
+
+        let twice = errors("plugin \"beancount.plugins.noduplicates\"\n" + opens + spend + spend)
+        XCTAssertEqual(twice.map(\.msg), [tr("与 main.bean:4 的指令完全相同（noduplicates）", "Exactly the same as the directive at main.bean:4 (noduplicates)")])
+        XCTAssertEqual(twice.first?.line, 7)
+        let leaf = errors("plugin \"beancount.plugins.leafonly\"\n" + opens + "2026-01-01 open Expenses:Food:Fruit\n" + spend)
+        XCTAssertEqual(leaf.map(\.msg), [Said.leafOnly("Expenses:Food")])
+        XCTAssertEqual(leaf.first?.entry?.type, .open)
+
+        XCTAssertEqual(said("2026-01-01 open Assets:USD\n2026-01-01 open Assets:Cash\n2026-01-02 * \"x\"\n  Assets:USD  1.00 USD @ -7 CNY\n  Assets:Cash  -7.00 CNY\n"),
+                       [Said.negativePrice("-7 CNY")])
+        XCTAssertEqual(said("2026-01-01 open Assets:S\n2026-01-01 open Assets:Cash\n2026-01-02 * \"sell\"\n  Assets:S  -1 HOOL {20 USD}\n  Assets:Cash  20 USD\n"),
+                       [Said.noLot("Assets:S", "HOOL", "20 USD")])
+        // a quote left open runs to the next one (Beancount 3.2.3: Invalid token: 'Shop"')
+        XCTAssertTrue(said(opens + "2026-01-02 * \"Shop\" \"Unclosed\n  Expenses:Food  1.00 CNY\n  Assets:Cash\n" + spend.replacingOccurrences(of: "\"x\"", with: "\"Shop\" \"After\""))
+            .contains(Said.unrecognized("Shop\"")))
+    }
+
+    /// documents folders the app cannot look through are what it cannot do, not faults in the ledger
+    func testDocumentsFoldersOutOfReach() {
+        let text = "option \"documents\" \"docs\"\noption \"documents\" \"/Users/me/docs\"\n"
+        let unlisted = loadLedgerAdzuki(root: "main.bean") { _ in text }.errors
+        XCTAssertEqual(Set(unlisted.map(\.msg)), [Said.documentsUnlisted(), Said.documentsAbsolute("/Users/me/docs")])
+        XCTAssertTrue(unlisted.allSatisfy(\.soft))
+        let listed = Self.adzuki(text).errors
+        XCTAssertEqual(listed.filter { !$0.soft }.map(\.msg), [Said.documentFolderMissing("docs")])
+    }
+
+    /// the pre-save check reports a new error on a balance directive other than the assertion failing
+    func testAnAccountMisusedByABalanceIsReportedBeforeSaving() {
+        let before = Self.adzuki("2026-01-01 open Assets:Cash CNY\n")
+        let after = Self.adzuki("2026-01-01 open Assets:Cash CNY\n2026-01-03 balance Assets:Bank  0.00 CNY\n")
+        let issues = reviewChange(before: before, after: after)
+        XCTAssertEqual(issues.map(\.title), [Said.notOpened("Assets:Bank")])
+        XCTAssertEqual(issues.map(\.blocking), [true])
+    }
+
     static func load(_ name: String, adzuki: Bool) -> Ledger {
         let dir = fixtureURL(name)
         let files = ((try? FileManager.default.subpathsOfDirectory(atPath: dir.path)) ?? []).filter {
@@ -142,7 +211,7 @@ final class AdzukiLoadTests: XCTestCase {
             cmp("option \(k)", v(a), v(b))
         }
         cmp("plugins", a.plugins.map { "\($0.0 ?? "") \($0.1 ?? "")" }, b.plugins.map { "\($0.0 ?? "") \($0.1 ?? "")" })
-        // which lines have an error (the text is mapped later)
+        // which lines have an error
         func lines(_ L: Ledger) -> [String] { Set(L.errors.filter { !$0.soft }.map { "\($0.file ?? "-"):\($0.line ?? 0)" }).sorted() }
         let la = Set(lines(a)), lb = Set(lines(b))
         for x in a.errors where !x.soft && !lb.contains("\(x.file ?? "-"):\(x.line ?? 0)") { out.append("\(name) error only LedgerKit \(x.file ?? "-"):\(x.line ?? 0) \(x.msg)") }
@@ -161,7 +230,7 @@ final class AdzukiLoadTests: XCTestCase {
 
     /// Where Beancount's answer is not LedgerKit's, each checked with Beancount 3.2.0: a transaction it cannot book
     /// (AVERAGE is not supported; no lot to reduce) keeps no postings, so the totals after it differ; and the errors
-    /// that are only on one side, compared by text and position once their messages are mapped (M2 step 3).
+    /// that are only on one side, by position, with the text the app shows.
     static let unbooked = ["full entry txn 2020-01-05 main.bean:45\n", "errors entry txn 2020-01-06 main.bean:13\n"]
     static let known: Set<String> = [
         "full final - Income:Gain USD -895.000000",
@@ -178,7 +247,7 @@ final class AdzukiLoadTests: XCTestCase {
         "full error only adzuki main.bean:14 Invalid account name: Assets:钱包:微信",
         "full error only adzuki main.bean:64 Invalid account name: Assets:钱包:微信",
         "full error only adzuki main.bean:45 AVERAGE method is not supported",
-        "full error only adzuki main.bean:72 File does not exist: \"/docs/x.pdf\"",
+        "full error only adzuki main.bean:72 票据文件不存在：/docs/x.pdf",
         "full error only adzuki main.bean:68 Duplicate balance assertion with different amounts",
         "errors final - Assets:S HOOL 0.000000",
         "errors final - Assets:A USD 20.000000",
@@ -187,15 +256,9 @@ final class AdzukiLoadTests: XCTestCase {
         "errors inventory - Assets:S -1.000000 HOOL ",
         "errors inventory - Assets:A 20.000000 USD ",
         "errors inventory + Assets:A 0.000000 USD ",
-        "errors error only adzuki main.bean:13 No position matches \"Assets:S\" against balance",
+        "errors error only adzuki main.bean:13 Assets:S 找不到匹配的 HOOL 批次 {20 USD}",
         "errors rates - CNY 2020-01-06 1.000000",
-        "plugins error only LedgerKit main.bean:20 缺少 commodity 声明：JPY（check_commodity）",
-        "plugins error only LedgerKit main.bean:84 缺少 commodity 声明：GBP（check_commodity）",
-        "plugins error only LedgerKit main.bean:88 缺少 commodity 声明：EUR（check_commodity）",
-        "plugins error only LedgerKit main.bean:27 Assets:Savings 下面还有子账户，不能直接记账（leafonly）",
-        "plugins error only adzuki -:0 Missing Commodity directive for 'JPY' in 'Assets:Wallet'",
-        "plugins error only adzuki -:0 Missing Commodity directive for 'EUR' in 'Expenses:Travel'",
-        "plugins error only adzuki -:0 Missing Commodity directive for 'GBP' in 'Price Directive Context'"
+        "plugins error only LedgerKit main.bean:27 Assets:Savings 下面还有子账户，不能直接记账（leafonly）"
     ]
 
     func testSameAsLedgerKit() {
