@@ -220,7 +220,6 @@ struct SubscriptionsView: View {
     @State private var editing: SubDraft?
     @State private var demoDetail: String?
     @State private var opening = CardOpening()
-    @Namespace private var cardSpace
 
     var body: some View {
         Group {
@@ -240,7 +239,7 @@ struct SubscriptionsView: View {
                 }
             }
         }
-        .cardStacks(opening, in: cardSpace)
+        .cardStacks(opening)
         .sheet(item: $editing) { SubEditSheet(draft: $0) }
         .navigationDestination(item: $demoDetail) { SubscriptionDetailView(name: $0) }
         .task {
@@ -269,12 +268,11 @@ struct SubscriptionsView: View {
             stacks(L, active: cards.active, inactive: cards.inactive, today: today)
                 .allowsHitTesting(opening.key == nil)
                 .accessibilityHidden(opening.key != nil)
-            if let open {
+            if let open, opening.landed {
                 Button { opening.close() } label: { SubCard(s: open, today: today) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("sub.card." + open.name)
-                    .modifier(CardMatch(key: open.link))
-                    .modifier(OpenCardPlace())
+                    .openCard(opening)
             }
         }
         // deleted, or gone with a refresh: back to the stacks at once
@@ -286,7 +284,7 @@ struct SubscriptionsView: View {
     }
 
     /// the page under the cards: drawn outside a List, so the cards are whole (a List cuts the corners of a row at a
-    /// section's edge rounder than a card's) and one moves to the top with `matchedGeometryEffect`
+    /// section's edge rounder than a card's) and one moves to the top over the rest (`CardMove`)
     private func stacks(_ L: Ledger, active: [Subscription], inactive: [Subscription], today: String) -> some View {
         let all = store.subs
         let misplaced = store.misplacedSubLines.count

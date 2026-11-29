@@ -13,7 +13,6 @@ struct AccountsView: View {
     @AppStorage("ledger.accounts.side") private var side = "all"
     /// 卡面: the account opened in place from its stack
     @State private var opening = CardOpening()
-    @Namespace private var cardSpace
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -35,7 +34,7 @@ struct AccountsView: View {
                     }
                 }
             }
-            .cardStacks(opening, in: cardSpace)
+            .cardStacks(opening)
             .navigationDestination(for: AccountDest.self) { RegisterView(account: $0.name).privacyToolbar() }
             .navigationDestination(for: HoldingsDest.self) { _ in HoldingsView().privacyToolbar() }
             .navigationDestination(for: TxDest.self) { TxDetailView(dest: $0).privacyToolbar() }
@@ -509,8 +508,8 @@ struct AccountsView: View {
     }
 
     /// 卡面: the page outside a List, each group a stack of cards (`CardStack`), so the cards are whole (a List cuts
-    /// the corners of a row at a section's edge rounder than a card's) and one moves to the top with
-    /// `matchedGeometryEffect`. An account opens in place (`CardOpening`): its page under the stacks, so the cards
+    /// the corners of a row at a section's edge rounder than a card's) and one moves to the top over the rest
+    /// (`CardMove`). An account opens in place (`CardOpening`): its page under the stacks, so the cards
     /// coming back pass over it, and its card over them.
     private func cards(_ L: Ledger, ag: [(String, [Row])], lg: [(String, [Row])], assets: Inventory, liab: Inventory, year: String) -> some View {
         let shown = (side == "liabilities" ? [] : ag.map { (key: "Assets:" + $0.0, root: "Assets", g: $0.0, rows: $0.1) })
@@ -556,12 +555,11 @@ struct AccountsView: View {
             .refreshable { await store.refresh() }
             .allowsHitTesting(opening.key == nil)
             .accessibilityHidden(opening.key != nil)
-            if let open {
+            if let open, opening.landed {
                 Button { opening.close() } label: { card(open, false) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("account.card." + open.account)
-                    .modifier(CardMatch(key: open.account))
-                    .modifier(OpenCardPlace())
+                    .openCard(opening)
             }
         }
         // closed, hidden with 为零 or gone with a refresh: back to the stacks at once
