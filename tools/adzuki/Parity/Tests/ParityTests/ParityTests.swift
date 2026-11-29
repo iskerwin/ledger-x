@@ -61,14 +61,27 @@ final class ParityTests: XCTestCase {
         for at in adzFailed.subtracting(kitFailed).sorted() { out.append("assertion fails only in adzuki: \(at)") }
         for at in kitFailed.subtracting(adzFailed).sorted() { out.append("assertion fails only in LedgerKit: \(at)") }
 
-        // Lines with errors (soft errors are LedgerKit's notes, not bean-check failures).
+        // Lines with errors (soft errors are LedgerKit's notes, not bean-check failures). A plugin may report at
+        // `<plugin>:0`, with no line, where LedgerKit names the line and ends the message with `（plugin）`: those
+        // are compared by count.
+        var unplaced: [String: Int] = [:]
+        for e in adz.errors where e.file.hasPrefix("<") && e.file.hasSuffix(">") && e.file != "<load>" {
+            unplaced[String(e.file.dropFirst().dropLast()), default: 0] += 1
+        }
+        func plugin(_ e: LedgerError) -> String? {
+            unplaced.keys.first { e.msg.hasSuffix("（\($0)）") || e.msg.hasSuffix("(\($0))") }
+        }
+        for name in unplaced.keys.sorted() {
+            let kit = kit.errors.filter { !$0.soft && plugin($0) == name }.count
+            if kit != unplaced[name] { out.append("\(name) errors: adzuki \(unplaced[name]!), LedgerKit \(kit)") }
+        }
         var adzErrors: [String: String] = [:]
-        for e in adz.errors {
+        for e in adz.errors where unplaced[String(e.file.dropFirst().dropLast())] == nil {
             let at = "\(relative(e.file)):\(e.line)"
             adzErrors[at] = adzErrors[at] ?? "\(e.kind): \(e.message)"
         }
         var kitErrors: [String: String] = [:]
-        for e in kit.errors where !e.soft {
+        for e in kit.errors where !e.soft && plugin(e) == nil {
             let at = "\(e.file ?? "?"):\(e.line ?? 0)"
             kitErrors[at] = kitErrors[at] ?? e.msg
         }
