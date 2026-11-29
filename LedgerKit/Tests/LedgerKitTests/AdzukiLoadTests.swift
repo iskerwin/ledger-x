@@ -1,9 +1,114 @@
 import XCTest
 @testable import LedgerKit
 
-/// LedgerKit built with adzuki (tools/adzuki/release.json pins the release)
+/// LedgerKit built with adzuki (tools/adzuki/release.json pins the release), and the ledger it reads as LedgerKit's
+/// `Ledger` set beside LedgerKit's own reading of the same fixtures, field by field
 final class AdzukiLoadTests: XCTestCase {
     func testLinked() {
         XCTAssertEqual(adzukiVersion(), "0.2.0")
+    }
+
+    static let sets = ["full", "errors", "realistic", "plugins", "docs", "money"]
+
+    static func load(_ name: String, adzuki: Bool) -> Ledger {
+        let dir = fixtureURL(name)
+        let files = ((try? FileManager.default.subpathsOfDirectory(atPath: dir.path)) ?? []).filter {
+            var d: ObjCBool = false
+            return FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path, isDirectory: &d) && !d.boolValue
+        }
+        let read = { (p: String) in try String(contentsOf: dir.appendingPathComponent(p), encoding: .utf8) }
+        return adzuki ? loadLedgerAdzuki(root: "main.bean", listFiles: { files }, readFile: read)
+                      : loadLedger(root: "main.bean", listFiles: { files }, readFile: read)
+    }
+
+    static func n(_ x: Double?) -> String { x.map { String(format: "%.6f", $0) } ?? "-" }
+
+    static func posting(_ p: Posting) -> String {
+        var s = [p.flag ?? "", p.account, n(p.units), p.currency ?? "", "d\(p.digits.map(String.init) ?? "-")",
+                 p.interpolated ? "auto" : ""]
+        if let c = p.cost {
+            s += ["{\(c.totalBraces ? "{" : "")\(c.raw)}", n(c.number), c.currency ?? "", c.date ?? "", c.label ?? "",
+                  c.interpolated ? "ci" : "", p.augment ? "aug" : "", p.booked.map { "booked\($0.count)" } ?? ""]
+        }
+        if let pr = p.price { s += ["@\(pr.total ? "@" : "")", n(pr.number), n(pr.raw), pr.currency ?? "", pr.interpolated ? "pi" : ""] }
+        s += p.meta.items.map { "\($0.0)=\($0.1.display)" }
+        return s.joined(separator: " ")
+    }
+
+    static func entry(_ e: Entry) -> [String] {
+        var s = ["\(e.type) \(e.date) \(e.file):\(e.line) [\(e.startLine)-\(e.endLine)]\(e.synthetic ? " synthetic" : "")",
+                 "meta " + e.meta.items.map { "\($0.0)=\($0.1.display)" }.joined(separator: " ")]
+        switch e.type {
+        case .txn:
+            s.append("\(e.flag) \(e.hasPayee ? "payee:" + e.payee : "-") | \(e.narration) #\(e.tags.joined(separator: ",")) ^\(e.links.joined(separator: ","))")
+            s += e.postings.map(posting)
+        default:
+            s.append([e.account, e.source, e.currency, e.quote, e.path, e.name, e.eventDescription, e.comment, e.query, e.booking]
+                .map { $0 ?? "" }.joined(separator: "|") + " \(e.currencies) \(n(e.number)) d\(e.digits) \(n(e.tolerance)) \(e.values.map(\.display))")
+        }
+        return s
+    }
+
+    /// what differs between LedgerKit's reading of a fixture set and adzuki's, as lines
+    static func differences(_ name: String) -> [String] {
+        let a = load(name, adzuki: false), b = load(name, adzuki: true)
+        var out: [String] = []
+        func cmp(_ what: String, _ x: [String], _ y: [String]) {
+            if x == y { return }
+            let diff = y.difference(from: x)
+            for c in diff.prefix(12) {
+                switch c {
+                case .remove(_, let v, _): out.append("\(name) \(what) - \(v)")
+                case .insert(_, let v, _): out.append("\(name) \(what) + \(v)")
+                }
+            }
+            if diff.count > 12 { out.append("\(name) \(what): \(diff.count - 12) more") }
+        }
+        cmp("entries", a.entries.flatMap(entry), b.entries.flatMap(entry))
+        cmp("txns", a.txns.flatMap(entry), b.txns.flatMap(entry))
+        cmp("ids", a.txns.map { "\($0.id) \($0.date) \($0.line)" }, b.txns.map { "\($0.id) \($0.date) \($0.line)" })
+        cmp("prices", a.prices.flatMap(entry), b.prices.flatMap(entry))
+        cmp("documents", a.documents.flatMap(entry), b.documents.flatMap(entry))
+        func final(_ L: Ledger) -> [String] { L.final.flatMap { acct, cs in cs.map { "\(acct) \($0.key) \(n($0.value))" } }.sorted() }
+        cmp("final", final(a), final(b))
+        func inv(_ L: Ledger) -> [String] {
+            L.inventory.flatMap { acct, lots in lots.map { l in
+                "\(acct) \(n(l.units)) \(l.currency) \(l.cost.map { "{\(n($0.number)) \($0.currency ?? "") \($0.date ?? "") \($0.label ?? "")}" } ?? "")"
+            } }.sorted()
+        }
+        cmp("inventory", inv(a), inv(b))
+        cmp("balances", a.balanceResults.map { "\($0.entry.date) \($0.entry.account ?? "") \($0.ok) \(n($0.got))" },
+            b.balanceResults.map { "\($0.entry.date) \($0.entry.account ?? "") \($0.ok) \(n($0.got))" })
+        func accts(_ L: Ledger) -> [String] {
+            L.accounts.values.map { "\($0.name) \($0.open ?? "") \($0.close ?? "") \($0.currencies) \($0.booking ?? "") \($0.implicit)" }.sorted()
+        }
+        cmp("accounts", accts(a), accts(b))
+        cmp("commodities", a.commodities.keys.sorted(), b.commodities.keys.sorted())
+        cmp("files", a.files, b.files)
+        for k in ["operating_currency", "booking_method", "documents", "inferred_tolerance_default", "inferred_tolerance_multiplier"] {
+            cmp("option \(k)", (a.options[k] ?? []).map { $0 ?? "nil" }, (b.options[k] ?? []).map { $0 ?? "nil" })
+        }
+        cmp("plugins", a.plugins.map { "\($0.0 ?? "") \($0.1 ?? "")" }, b.plugins.map { "\($0.0 ?? "") \($0.1 ?? "")" })
+        // which lines have an error (the text is mapped later)
+        func lines(_ L: Ledger) -> [String] { Set(L.errors.filter { !$0.soft }.map { "\($0.file ?? "-"):\($0.line ?? 0)" }).sorted() }
+        cmp("error lines", lines(a), lines(b))
+        // each entry's text is its lines in the file
+        var texts: [String: [String]] = [:]
+        for e in b.entries + b.txns where e.startLine >= 0 {
+            let ls = texts[e.file] ?? (try? String(contentsOf: fixtureURL(name).appendingPathComponent(e.file), encoding: .utf8))
+                .map { $0.components(separatedBy: "\n") } ?? []
+            texts[e.file] = ls
+            let want = e.endLine < ls.count ? ls[e.startLine...e.endLine].joined(separator: "\n") : "?"
+            if e.src != want { out.append("\(name) src \(e.file):\(e.line) [\(e.startLine)-\(e.endLine)]") }
+        }
+        return out
+    }
+
+    func testSameAsLedgerKit() {
+        var all: [String] = []
+        for s in Self.sets { all += Self.differences(s) }
+        print("ADZUKI-DIFF \(all.count)")
+        for d in all { print("ADZUKI-DIFF " + d) }
+        XCTAssertEqual(all, [], "adzuki's ledger differs from LedgerKit's: see ADZUKI-DIFF")
     }
 }
