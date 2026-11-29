@@ -205,6 +205,8 @@ public struct LedgerError {
     /// a document whose file isn't in the repository: not something a change's check can judge, as a new
     /// attachment's file is written after the check
     public var missingFile = false
+    /// a balance assertion that fails: the check before a save compares those by `balanceResults`
+    public var failedAssertion = false
 
     public init(entry: Entry?, msg: String, soft: Bool = false) {
         self.entry = entry; self.file = entry?.file; self.line = entry?.line; self.msg = msg; self.soft = soft

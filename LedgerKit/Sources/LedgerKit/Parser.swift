@@ -303,6 +303,9 @@ let defaultAccountRoots = ["Assets", "Liabilities", "Equity", "Income", "Expense
 
 /// an account name as Beancount checks it: one of the five roots, then a part that starts with an uppercase letter
 /// or a digit (`Assets:Bank:中国` passes, `Assets:中国` does not)
+/// a name a form may give an account: the five roots, as Beancount checks it
+public func validNewAccount(_ a: String) -> Bool { isAccountName(a) && beancountAccount(a, roots: defaultAccountRoots) }
+
 func beancountAccount(_ a: String, roots: [String]) -> Bool {
     roots.contains { root in
         guard !root.isEmpty, a.hasPrefix(root + ":"), let c = a.unicodeScalars.dropFirst(root.unicodeScalars.count + 1).first else { return false }

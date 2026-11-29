@@ -24,7 +24,7 @@ public struct BudgetForm: Equatable {
         guard date.count == 10, dateAt(scalars(date), 0) == date, isCalendarDate(date) else {
             return .failure(FolderSaveError(message: tr("请输入有效的生效日期", "Enter a valid effective date")))
         }
-        guard isAccountName(account), account.hasPrefix("Expenses:") || account.hasPrefix("Income:") else {
+        guard validNewAccount(account), account.hasPrefix("Expenses:") || account.hasPrefix("Income:") else {
             return .failure(FolderSaveError(message: tr("请选择支出或收入科目", "Choose an expense or income account")))
         }
         guard let value = evalAmount(amount), value.isFinite, value >= 0 else {

@@ -202,8 +202,9 @@ func weightCurrency(_ p: Posting) -> String? {
     return p.currency
 }
 
-/// Book the reductions. A reduction Beancount can't book (no lot matches it; the account uses AVERAGE, which
-/// Beancount 3 doesn't support) is an error, and as in Beancount the postings of its currency group are left out
+/// Book the reductions. A reduction Beancount can't book (no lot matches it; the lots don't hold enough; several
+/// lots match under STRICT and they aren't all taken; the account uses AVERAGE, which Beancount 3 doesn't support)
+/// is an error, and as in Beancount the postings of its currency group are left out
 /// of the transaction: its other groups still count.
 func bookTxn(_ t: Entry, _ inv: inout [String: [Lot]], _ methodOf: (String) -> String, _ errors: inout [LedgerError]) {
     var failed: [String?] = []
@@ -238,14 +239,16 @@ func bookTxn(_ t: Entry, _ inv: inout [String: [Lot]], _ methodOf: (String) -> S
         }
         var need = abs(units)
         let avail = cands.reduce(0.0) { $0 + abs($1.units) }
-        if avail + 1e-9 < need {
-            errors.append(LedgerError(entry: t, msg: tr("\(p.account) 的 \(currency) 不够减：需要 \(fmtNum(need, 4))，只有 \(fmtNum(avail, 4))", "\(p.account): not enough \(currency) to reduce: need \(fmtNum(need, 4)), have \(fmtNum(avail, 4))"), soft: true))
-        }
+        // STRICT takes one lot, or every matching lot when that is exactly the amount
         if method == "STRICT" && cands.count > 1 && abs(avail - need) > 1e-9 {
-            let costs = Set(cands.map { "\($0.cost!.number)|\($0.cost!.date ?? "")|\($0.cost!.label ?? "")" })
-            if costs.count > 1 {
-                errors.append(LedgerError(entry: t, msg: tr("\(p.account) 有多个 \(currency) 批次符合 {\(spec.raw)}，STRICT 无法确定，已按 FIFO 处理", "\(p.account): several \(currency) lots match {\(spec.raw)}; ambiguous under STRICT, booked as FIFO"), soft: true))
-            }
+            errors.append(LedgerError(entry: t, msg: tr("\(p.account) 有多个 \(currency) 批次符合 {\(spec.raw)}，STRICT 下无法确定用哪一批", "\(p.account): several \(currency) lots match {\(spec.raw)}; ambiguous under STRICT")))
+            failed.append(weightCurrency(p))
+            continue
+        }
+        if avail + 1e-9 < need {
+            errors.append(LedgerError(entry: t, msg: tr("\(p.account) 的 \(currency) 不够减：需要 \(fmtNum(need, 4))，只有 \(fmtNum(avail, 4))", "\(p.account): not enough \(currency) to reduce: need \(fmtNum(need, 4)), have \(fmtNum(avail, 4))")))
+            failed.append(weightCurrency(p))
+            continue
         }
         if method == "LIFO" { cands.reverse() }
         else if method == "HIFO" {
@@ -620,7 +623,9 @@ public func build(_ input: [Entry], files: [String] = [], options: [String: [Str
             let ok = abs(got - e.number) <= tol + 1e-9
             L.balanceResults.append(BalanceResult(entry: e, got: got, ok: ok, diff: got - e.number))
             if !ok {
-                L.errors.append(LedgerError(entry: e, msg: tr("余额断言失败：\(acct) 应为 \(fmtNum(e.number)) \(ccy)，实际 \(fmtNum(got))（差 \(fmtNum(got - e.number))）", "Balance failed: \(acct) expected \(fmtNum(e.number)) \(ccy), got \(fmtNum(got)) (off by \(fmtNum(got - e.number)))")))
+                var failure = LedgerError(entry: e, msg: tr("余额断言失败：\(acct) 应为 \(fmtNum(e.number)) \(ccy)，实际 \(fmtNum(got))（差 \(fmtNum(got - e.number))）", "Balance failed: \(acct) expected \(fmtNum(e.number)) \(ccy), got \(fmtNum(got)) (off by \(fmtNum(got - e.number)))"))
+                failure.failedAssertion = true
+                L.errors.append(failure)
             }
         default: break
         }

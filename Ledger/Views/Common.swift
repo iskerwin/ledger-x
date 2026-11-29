@@ -330,7 +330,7 @@ struct AccountPicker: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 List {
-                    if allowAny, !q.isEmpty, isAccountName(q), !(store.D?.openAccounts.contains(q) ?? false) {
+                    if allowAny, !q.isEmpty, validNewAccount(q), !(store.D?.openAccounts.contains(q) ?? false) {
                         Button { pending = q.trimmed; searchFocused = false; hideKeyboard(); Haptics.selection() } label: { Label(LS("使用 %@", q), systemImage: "plus.circle").labelStyle(ControlLabelStyle()) }
                     }
                     if q.trimmingCharacters(in: .whitespaces).isEmpty {

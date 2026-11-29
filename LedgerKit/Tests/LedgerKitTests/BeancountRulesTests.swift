@@ -133,4 +133,78 @@ final class BeancountRulesTests: XCTestCase {
         let leaf = L.errors.filter { $0.msg.contains("leafonly") }
         XCTAssertEqual(leaf.map { $0.msg.hasPrefix("Assets:Cash ") }, [true], L.errors.map(\.msg).joined(separator: "\n"))
     }
+
+    // not enough in the matching lots: an error, nothing of it booked
+    func testNotEnoughToReduce() {
+        let L = ledger("""
+        option "booking_method" "FIFO"
+        2020-01-01 open Assets:S
+        2020-01-01 open Assets:Cash
+        2020-01-02 * "buy"
+          Assets:S   2 HOOL {10 USD}
+          Assets:Cash
+        2020-01-03 * "sell too many"
+          Assets:S   -3 HOOL {}
+          Assets:Cash  30 USD
+        """)
+        XCTAssertEqual(hard(L).map(\.line), [7], L.errors.map(\.msg).joined(separator: "\n"))
+        XCTAssertEqual(L.txns.last?.postings.count, 0)
+        XCTAssertEqual(L.final["Assets:S"]?["HOOL"] ?? 0, 2, accuracy: 1e-9)
+    }
+
+    // STRICT: several lots match and not all of them are taken — ambiguous; all of them taken is fine
+    func testStrictAmbiguity() {
+        let buys = """
+        2020-01-01 open Assets:S "STRICT"
+        2020-01-01 open Assets:Cash
+        2020-01-02 * "buy"
+          Assets:S   2 HOOL {10 USD}
+          Assets:S   2 HOOL {12 USD}
+          Assets:Cash
+
+        """
+        let some = ledger(buys + """
+        2020-01-03 * "sell some"
+          Assets:S   -3 HOOL {}
+          Assets:Cash  33 USD
+        """)
+        XCTAssertEqual(hard(some).map(\.line), [7], some.errors.map(\.msg).joined(separator: "\n"))
+        XCTAssertEqual(some.final["Assets:S"]?["HOOL"] ?? 0, 4, accuracy: 1e-9)
+
+        let all = ledger(buys + """
+        2020-01-03 * "sell all"
+          Assets:S   -4 HOOL {}
+          Assets:Cash  44 USD
+        """)
+        XCTAssertTrue(hard(all).isEmpty, all.errors.map(\.msg).joined(separator: "\n"))
+        XCTAssertEqual(all.final["Assets:S"]?["HOOL"] ?? 0, 0, accuracy: 1e-9)
+    }
+
+    // forms don't offer AVERAGE, except to an account that has it; names are checked as Beancount does
+    func testFormsFollowBeancount() {
+        XCTAssertFalse(AccountForm.bookings.contains("AVERAGE"))
+        XCTAssertEqual(AccountForm.bookings(keeping: "AVERAGE").last, "AVERAGE")
+        XCTAssertEqual(AccountForm.bookings(keeping: "FIFO"), AccountForm.bookings)
+        XCTAssertTrue(validNewAccount("Assets:Bank:微信"))
+        XCTAssertFalse(validNewAccount("Assets:钱包"))
+        XCTAssertFalse(validNewAccount("Assets:bank"))
+        XCTAssertFalse(validNewAccount("Other:Bank"))
+        guard case .failure = AccountForm(account: "Assets:钱包", date: "2020-01-01").directive(keeping: nil) else {
+            return XCTFail("an account Beancount refuses can't be opened")
+        }
+    }
+
+    // the check before a save finds a new error on a balance assertion; a failing assertion is still told once
+    func testReviewSeesBalanceErrors() {
+        let base = """
+        2020-01-01 open Assets:A
+        2020-01-02 balance Assets:A  0 USD
+
+        """
+        let before = ledger(base)
+        let twice = reviewChange(before: before, after: ledger(base + "2020-01-02 balance Assets:A  0.001 ~ 0.01 USD\n"))
+        XCTAssertEqual(twice.map(\.kind), [.error])
+        let failing = reviewChange(before: before, after: ledger(base + "2020-01-03 balance Assets:A  5 USD\n"))
+        XCTAssertEqual(failing.map(\.kind), [.balance])
+    }
 }
