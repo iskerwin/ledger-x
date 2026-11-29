@@ -13,6 +13,9 @@ on:
       cache_epoch:
         type: string
         default: '1'
+    secrets:
+      ADZUKI_TOKEN:
+        required: true
 permissions:
   contents: read
 jobs:
@@ -42,6 +45,7 @@ jobs:
       - uses: ./.github/actions/ledger-run
         with:
           cache_epoch: ${{ inputs.cache_epoch }}
+          adzuki_token: ${{ secrets.ADZUKI_TOKEN }}
   combine:
     needs: shard
     runs-on: ubuntu-latest

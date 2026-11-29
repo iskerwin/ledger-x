@@ -51,6 +51,10 @@ jobs:
           export HOMEBREW_NO_AUTO_UPDATE=1
           if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
           uv sync --frozen --quiet
+      - name: Fetch adzuki
+        env:
+          GH_TOKEN: ${{ secrets.ADZUKI_TOKEN }}
+        run: uv run tools/adzuki/fetch.py
       - name: Checks for this pull request
         env:
           # Read-only: the plan's baseline is the current dev package, as in Dev.
@@ -104,12 +108,14 @@ jobs:
       - uses: ./.github/actions/ledger-run
         with:
           cache_epoch: ${{ vars.LEDGER_CACHE_EPOCH || '1' }}
+          adzuki_token: ${{ secrets.ADZUKI_TOKEN }}
   full:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.core_filter == '' && inputs.ui_tests == '')
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/full.yml
+    secrets: inherit
     with:
       source_sha: ${{ inputs.source_sha || github.sha }}
       device: ${{ inputs.device }}

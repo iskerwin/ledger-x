@@ -7,6 +7,9 @@ inputs:
   check_only:
     description: Internal PR smoke check; load this action without running tests or publication.
     default: 'false'
+  adzuki_token:
+    description: Read access to iskerwin/adzuki's releases (the ADZUKI_TOKEN secret); LedgerKit builds on the pinned release.
+    default: ''
 runs:
   using: composite
   steps:
@@ -33,6 +36,12 @@ runs:
         uv sync --frozen --quiet
         git config user.name 'github-actions[bot]'
         git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+    - name: Fetch adzuki
+      if: inputs.check_only != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.adzuki_token }}
+      run: uv run tools/adzuki/fetch.py
     - name: Restore Swift package and test build cache
       if: inputs.check_only != 'true'
       uses: actions/cache@v6
