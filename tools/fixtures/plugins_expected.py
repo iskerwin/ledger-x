@@ -32,7 +32,8 @@ def where(meta):
 out = {"missing_commodities": [], "leafonly": [], "duplicates": [], "prices": [], "latest": {}}
 for e in errors:
     if isinstance(e, CheckCommodityError):
-        out["missing_commodities"].append(re.search(r"'(.+)'", e.message).group(1))
+        # "Missing Commodity directive for 'JPY' in 'Assets:Wallet'": the first quoted name
+        out["missing_commodities"].append(re.search(r"'(.+?)'", e.message).group(1))
     elif isinstance(e, LeafOnlyError):
         out["leafonly"].append(re.search(r"'(.+)'", e.message).group(1))
     elif isinstance(e, CompareError):

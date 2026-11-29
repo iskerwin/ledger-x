@@ -44,7 +44,8 @@ private func metaKV(_ s: [US], requireIndent: Bool, loose: Bool = false) -> (Str
     return (key, str(s[after...]).trimmingCharacters(in: .whitespaces))
 }
 
-public func parseFile(_ text: String, file: String) -> ParseResult {
+/// `roots`: the account roots a draft is checked against (the ledger's); a file otherwise uses its own options'
+public func parseFile(_ text: String, file: String, roots: [String]? = nil) -> ParseResult {
     var res = ParseResult()
     var tagStack: [String] = []
     var metaStack: [String: [MetaValue?]] = [:]
@@ -84,6 +85,15 @@ public func parseFile(_ text: String, file: String) -> ParseResult {
     }
     func err(_ ln: LL, _ msg: String) {
         res.errors.append(LedgerError(file: file, line: ln.start + 1, msg: msg))
+    }
+    /// Beancount's check of each account a line names (`beancountAccount`), with the roots this file has set so far
+    func checkAccounts(_ ln: LL, _ accounts: [String]) {
+        let roots = roots ?? zip(accountRootOptions, defaultAccountRoots).map { key, root in (res.options[key]?.last ?? nil) ?? root }
+        for a in accounts where !beancountAccount(a, roots: roots) {
+            var e = LedgerError(file: file, line: ln.start + 1, msg: tr("账户名不符合 Beancount 规则：\(a)", "Invalid account name: \(a)"))
+            e.accountMisuse = true
+            res.errors.append(e)
+        }
     }
 
     for ln in lines {
@@ -236,6 +246,9 @@ public func parseFile(_ text: String, file: String) -> ParseResult {
                 err(ln, tr("未知指令：" + kind, "Unknown directive: " + kind))
             }
             if let x = e {
+                var named = [x.account, x.source].compactMap { $0 }
+                for case .raw(let a) in x.values { named.append(a) }
+                checkAccounts(ln, named)
                 if !sc.eof() && x.type != .custom { err(ln, tr("\(kind) 多余内容：\(sc.rest())", "Extra content after \(kind): \(sc.rest())")) }
                 cur = x
             }
@@ -278,10 +291,24 @@ public func parseFile(_ text: String, file: String) -> ParseResult {
             c.bad.append(str(line).trimmingCharacters(in: .whitespaces))
             continue
         }
+        checkAccounts(ln, [p.account])
         c.postings.append(p)
     }
     flush()
     return res
+}
+
+let accountRootOptions = ["name_assets", "name_liabilities", "name_equity", "name_income", "name_expenses"]
+let defaultAccountRoots = ["Assets", "Liabilities", "Equity", "Income", "Expenses"]
+
+/// an account name as Beancount checks it: one of the five roots, then a part that starts with an uppercase letter
+/// or a digit (`Assets:Bank:中国` passes, `Assets:中国` does not)
+func beancountAccount(_ a: String, roots: [String]) -> Bool {
+    roots.contains { root in
+        guard !root.isEmpty, a.hasPrefix(root + ":"), let c = a.unicodeScalars.dropFirst(root.unicodeScalars.count + 1).first else { return false }
+        let k = c.properties.generalCategory
+        return k == .uppercaseLetter || k == .decimalNumber
+    }
 }
 
 func parsePosting(_ line: [US]) -> Posting? {

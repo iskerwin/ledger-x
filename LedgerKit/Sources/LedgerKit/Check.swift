@@ -39,7 +39,7 @@ public func reviewChange(before: Ledger, after: Ledger) -> [ChangeIssue] {
     func norm(_ m: String) -> String { m.replacingOccurrences(of: "-?[0-9][0-9,]*(\\.[0-9]+)?", with: "#", options: .regularExpression) }
     var seen: [String: Int] = [:]
     for e in before.errors where e.entry?.type != .balance { seen[norm(e.msg), default: 0] += 1 }
-    for e in after.errors where e.entry?.type != .balance {
+    for e in after.errors where e.entry?.type != .balance && !e.missingFile {
         let k = norm(e.msg)
         if let n = seen[k], n > 0 { seen[k] = n - 1; continue }
         let at = e.entry.map { $0.date + " " + [$0.payee, $0.narration].filter { !$0.isEmpty }.joined(separator: " ") } ?? (e.file ?? "")

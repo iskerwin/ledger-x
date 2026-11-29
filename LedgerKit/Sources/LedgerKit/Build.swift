@@ -194,7 +194,20 @@ func matchLot(_ lot: Lot, _ spec: CostSpec) -> Bool {
     return true
 }
 
+/// the currency a posting's weight is in, which is how Beancount groups postings for booking; nil when it isn't
+/// written (a posting left for interpolation, a cost with no currency)
+func weightCurrency(_ p: Posting) -> String? {
+    if let c = p.cost { return c.currency }
+    if let pr = p.price { return pr.currency }
+    return p.currency
+}
+
+/// Book the reductions. A reduction Beancount can't book (no lot matches it; the account uses AVERAGE, which
+/// Beancount 3 doesn't support) is an error, and as in Beancount the postings of its currency group are left out
+/// of the transaction: its other groups still count.
 func bookTxn(_ t: Entry, _ inv: inout [String: [Lot]], _ methodOf: (String) -> String, _ errors: inout [LedgerError]) {
+    var failed: [String?] = []
+    defer { if !failed.isEmpty { dropGroups(t, failed) } }
     for p in t.postings {
         guard let spec = p.cost, let units = p.units, let currency = p.currency else { continue }
         let lots = inv[p.account] ?? []
@@ -212,9 +225,15 @@ func bookTxn(_ t: Entry, _ inv: inout [String: [Lot]], _ methodOf: (String) -> S
             continue
         }
         // reduction
+        if method == "AVERAGE" {
+            errors.append(LedgerError(entry: t, msg: tr("\(p.account) 用的是 AVERAGE，Beancount 不支持按平均成本减仓", "\(p.account): AVERAGE booking is not supported by Beancount")))
+            failed.append(weightCurrency(p))
+            continue
+        }
         var cands = same.filter { sign($0.units) == -sign(units) && matchLot($0, spec) }
         if cands.isEmpty {
-            errors.append(LedgerError(entry: t, msg: tr("\(p.account) 找不到匹配的 \(currency) 批次 {\(spec.raw)}", "\(p.account): no \(currency) lot matches {\(spec.raw)}"), soft: true))
+            errors.append(LedgerError(entry: t, msg: tr("\(p.account) 找不到匹配的 \(currency) 批次 {\(spec.raw)}", "\(p.account): no \(currency) lot matches {\(spec.raw)}")))
+            failed.append(weightCurrency(p))
             continue
         }
         var need = abs(units)
@@ -235,12 +254,6 @@ func bookTxn(_ t: Entry, _ inv: inout [String: [Lot]], _ methodOf: (String) -> S
                 a.element.cost!.number != b.element.cost!.number ? a.element.cost!.number > b.element.cost!.number : a.offset < b.offset
             }.map { $0.element }
         }
-        // AVERAGE: cost basis is the average of all matching lots; units come off oldest first
-        var avg: Double? = nil
-        if method == "AVERAGE" {
-            let tot = cands.reduce(0.0) { $0 + abs($1.units) * $1.cost!.number }
-            avg = tot / avail
-        }
         var costSum = 0.0
         var booked: [Booked] = []
         for l in cands {
@@ -251,10 +264,22 @@ func bookTxn(_ t: Entry, _ inv: inout [String: [Lot]], _ methodOf: (String) -> S
             booked.append(Booked(lot: l, take: take))
         }
         let took = abs(units) - need
-        spec.number = avg ?? (took != 0 ? costSum / took : 0)
+        spec.number = took != 0 ? costSum / took : 0
         if spec.currency == nil { spec.currency = cands[0].cost!.currency }
         p.booked = booked
     }
+}
+
+/// Leave out the postings of the currency groups that failed to book. A group whose currency isn't written takes
+/// the transaction's only other currency, else everything; a posting left for interpolation goes with the last group.
+func dropGroups(_ t: Entry, _ failed: [String?]) {
+    let known = Set(t.postings.compactMap(weightCurrency))
+    var gone = Set<String>()
+    for c in failed {
+        if let c { gone.insert(c) } else if known.count == 1 { gone.formUnion(known) } else { t.postings = []; return }
+    }
+    t.postings.removeAll { p in weightCurrency(p).map(gone.contains) ?? false }
+    if !t.postings.contains(where: { weightCurrency($0) != nil }) { t.postings = [] }
 }
 
 func applyInventory(_ t: Entry, _ inv: inout [String: [Lot]]) {
@@ -357,7 +382,23 @@ public func loadLedger(root: String = "main.bean", listFiles: (() -> [String])? 
     if let dirs = options["documents"]?.compactMap({ $0 }), !dirs.isEmpty {
         entries += documentsFromFolders(dirs, root: root, entries: entries, listFiles: listFiles, errors: &errors)
     }
-    return build(entries, files: files, options: options, plugins: plugins, errors: errors)
+    let L = build(entries, files: files, options: options, plugins: plugins, errors: errors)
+    if let listFiles, L.documents.contains(where: { !$0.synthetic }) {
+        L.errors += missingDocuments(L.documents, repository: Set(listFiles()))
+    }
+    return L
+}
+
+/// Documents whose file isn't in the repository, as Beancount reports a document whose file does not exist. The
+/// repository's list, not this device's disk: an attachment may not be downloaded yet.
+func missingDocuments(_ documents: [Entry], repository: Set<String>) -> [LedgerError] {
+    documents.filter { !$0.synthetic }.compactMap { d in
+        let path = d.path ?? ""
+        if let p = documentPath(path, from: d.file), repository.contains(p) { return nil }
+        var e = LedgerError(entry: d, msg: tr("票据文件不存在：\(path)", "File does not exist: \(path)"))
+        e.missingFile = true
+        return e
+    }
 }
 
 /// `option "documents" "folder"`: a document for each file named `YYYY-MM-DD…` in a folder of the account's name
@@ -599,6 +640,15 @@ public func build(_ input: [Entry], files: [String] = [], options: [String: [Str
         L.errors.append(LedgerError(entry: st.pad, msg: tr("pad \(a) 没有生效：之后没有需要它补差额的余额断言",
                                                           "pad \(a) has no effect: no balance assertion after it needed padding")))
     }
+    // two assertions of one account and currency on one day must agree (Beancount compares the amounts as written)
+    var asserted: [String: Entry] = [:]
+    for b in L.balances {
+        let k = "\(b.account ?? "")|\(b.currency ?? "")|\(b.date)"
+        guard let first = asserted[k] else { asserted[k] = b; continue }
+        if first.number != b.number {
+            L.errors.append(LedgerError(entry: b, msg: tr("同一天对 \(b.account ?? "") 有两个不同的余额断言", "Two different balance assertions for \(b.account ?? "") on one day")))
+        }
+    }
     for (i, t) in L.txns.enumerated() { t.id = i }
     L.final = bal
     L.inventory = inv
@@ -715,7 +765,8 @@ public struct CheckResult {
 }
 
 public func checkText(_ text: String, _ L: Ledger?) -> CheckResult {
-    let r = parseFile(text, file: "draft")
+    let roots = L.map { L in zip(accountRootOptions, defaultAccountRoots).map { key, root in (L.options[key]?.last ?? nil) ?? root } }
+    let r = parseFile(text, file: "draft", roots: roots)
     var errors = r.errors
     if !r.includes.isEmpty || !r.options.isEmpty || !r.plugins.isEmpty { errors.append(LedgerError(file: nil, line: nil, msg: tr("include / option / plugin 请直接改 main.bean", "Edit include / option / plugin directly in main.bean"))) }
     // the lots of the accounts these entries post to (a copy: booking takes from them); the others aren't touched

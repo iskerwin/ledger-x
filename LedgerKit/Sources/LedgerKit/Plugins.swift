@@ -44,31 +44,42 @@ func runPlugins(_ L: Ledger) {
 // MARK: check_commodity: every currency in use has a commodity directive
 
 private func checkCommodity(_ L: Ledger) {
-    // the first entry each currency turns up in, in the ledger's order (Beancount reports them in that order)
-    var first: [String: Entry] = [:], order: [String] = []
-    func seen(_ c: String?, _ e: Entry) {
-        guard let c = c, !c.isEmpty, first[c] == nil else { return }
-        first[c] = e; order.append(c)
+    // where each currency turns up: an account, or (prices) no account. Beancount reports them by account and then
+    // currency, each currency once, and the ones only prices use after those
+    var first: [String: Entry] = [:]
+    var named: [(String, String)] = [], priced: [(String, String)] = []
+    func seen(_ context: String?, _ c: String?, _ e: Entry) {
+        guard let c, !c.isEmpty else { return }
+        let k = (context ?? "") + "\u{0}" + c
+        guard first[k] == nil else { return }
+        first[k] = e
+        if let context { named.append((context, c)) } else { priced.append(("", c)) }
     }
     for e in L.entries {
         switch e.type {
-        case .open: for c in e.currencies { seen(c, e) }
+        case .open: for c in e.currencies { seen(e.account ?? "", c, e) }
         case .txn:
             for p in e.postings {
-                seen(p.currency, e)
-                if let c = p.cost?.currency { seen(c, e) }
-                for b in p.booked ?? [] { seen(b.lot.cost?.currency, e) }
-                seen(p.price?.currency, e)
+                seen(p.account, p.currency, e)
+                seen(p.account, p.cost?.currency, e)
+                for b in p.booked ?? [] { seen(p.account, b.lot.cost?.currency, e) }
+                // a zero price counts for nothing, as in Beancount
+                if let pr = p.price, (pr.number ?? pr.raw ?? 1) != 0 { seen(p.account, pr.currency, e) }
             }
-        case .balance: seen(e.currency, e)
-        case .price: seen(e.currency, e); seen(e.quote, e)
+        case .balance: seen(e.account ?? "", e.currency, e)
+        case .price: seen(nil, e.currency, e); seen(nil, e.quote, e)
         default: break
         }
     }
     // and the prices implicit_prices has added (made from the same postings, so nothing new in practice)
-    for e in L.prices where e.synthetic { seen(e.currency, e); seen(e.quote, e) }
-    for c in order where L.commodities[c] == nil {
-        var err = LedgerError(entry: first[c], msg: tr("缺少 commodity 声明：\(c)（check_commodity）", "Missing commodity directive for \(c) (check_commodity)"))
+    for e in L.prices where e.synthetic { seen(nil, e.currency, e); seen(nil, e.quote, e) }
+    // Python's order of strings: by code point
+    func before(_ a: (String, String), _ b: (String, String)) -> Bool {
+        a.0 != b.0 ? a.0.unicodeScalars.lexicographicallyPrecedes(b.0.unicodeScalars) : a.1.unicodeScalars.lexicographicallyPrecedes(b.1.unicodeScalars)
+    }
+    var issued = Set<String>()
+    for (context, c) in named.sorted(by: before) + priced.sorted(by: before) where L.commodities[c] == nil && issued.insert(c).inserted {
+        var err = LedgerError(entry: first[context + "\u{0}" + c], msg: tr("缺少 commodity 声明：\(c)（check_commodity）", "Missing commodity directive for \(c) (check_commodity)"))
         err.fix = .declareCommodity(c)
         L.errors.append(err)
     }
@@ -178,13 +189,17 @@ func entryKey(_ e: Entry) -> String {
 // MARK: leafonly: nothing booked to an account that has accounts under it
 
 private func leafOnly(_ L: Ledger) {
-    // the accounts each directive touches, as Beancount's realization has them (an open counts too)
-    var touched = Set<String>()
+    // the accounts each directive names, as Beancount's realization has them; an account named only by its open and
+    // balance assertions has nothing booked to it
+    var touched = Set<String>(), booked = Set<String>()
     for e in L.entries {
         switch e.type {
-        case .txn: for p in e.postings { touched.insert(p.account) }
-        case .open, .close, .balance, .note, .document: if let a = e.account { touched.insert(a) }
-        case .pad: if let a = e.account { touched.insert(a) }; if let s = e.source { touched.insert(s) }
+        case .txn: for p in e.postings { touched.insert(p.account); booked.insert(p.account) }
+        case .open, .balance: if let a = e.account { touched.insert(a) }
+        case .close, .note, .document: if let a = e.account { touched.insert(a); booked.insert(a) }
+        case .pad: for a in [e.account, e.source].compactMap({ $0 }) { touched.insert(a); booked.insert(a) }
+        case .custom:
+            for case .raw(let a) in e.values { touched.insert(a); booked.insert(a) }
         default: break
         }
     }
@@ -194,7 +209,7 @@ private func leafOnly(_ L: Ledger) {
         while parts.count > 1 { parts.removeLast(); parents.insert(parts.joined(separator: ":")) }
     }
     let opens = Dictionary(L.entries.filter { $0.type == .open }.compactMap { e in e.account.map { ($0, e) } }, uniquingKeysWith: { a, _ in a })
-    for a in touched.intersection(parents).sorted() {
+    for a in booked.intersection(parents).sorted() {
         L.errors.append(LedgerError(entry: opens[a], msg: tr("\(a) 下面还有子账户，不能直接记账（leafonly）", "\(a) has accounts under it and cannot be booked to directly (leafonly)")))
     }
 }

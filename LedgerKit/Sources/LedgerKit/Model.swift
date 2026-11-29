@@ -202,6 +202,9 @@ public struct LedgerError {
     /// an account used outside its open line (not opened, not open yet, closed, another currency): bean-check
     /// rejects it whatever the reason, so the pre-save check offers no 仍然提交 for it
     public var accountMisuse = false
+    /// a document whose file isn't in the repository: not something a change's check can judge, as a new
+    /// attachment's file is written after the check
+    public var missingFile = false
 
     public init(entry: Entry?, msg: String, soft: Bool = false) {
         self.entry = entry; self.file = entry?.file; self.line = entry?.line; self.msg = msg; self.soft = soft
