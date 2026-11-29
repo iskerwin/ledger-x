@@ -127,6 +127,8 @@ enum Prefs {
     /// the sync queue was there but couldn't be opened (the phone not unlocked since it started): it is read
     /// again before the queue is next written or pushed, so the changes in it aren't written over
     @ObservationIgnored var pendingUnavailable = false
+    /// attachments written since the tree was last read, by ledger: in the repository, not yet in `tree`
+    @ObservationIgnored var writtenData: (ledger: String, paths: Set<String>) = ("", [])
     /// bumped when a record is set aside unread or one set aside is discarded (the sync page lists them)
     var recoveryRevision = 0
     /// the one run of finishAttachmentDeletions in progress (see AttachmentDeletion.swift)
@@ -725,6 +727,7 @@ enum Prefs {
             let t = try await backend.fetchTree()
             let changed = tree == nil || t.sha != tree!.sha
             tree = t
+            writtenData.paths = []
             saveTree()
             var pushed = false
             if pending.contains(where: { $0.failed == nil }) { try await pushPending(); pushed = true }
@@ -878,6 +881,7 @@ enum Prefs {
         guard gen == rebuildGen else { return }
         let files = tree.files
         let ops = pending
+        let written = writtenPaths()
         // ledger-x.json first: it may name the main file. Read off the main thread, as the cached files are on disk
         let config = await Task.detached(priority: .userInitiated) { Store.readConfig(files: files, ops: ops) }.value
         guard gen == rebuildGen else { return }
@@ -885,7 +889,7 @@ enum Prefs {
         let main = self.main
         let receivable = self.receivable
         let result: (Ledger, Derived, [SavedQuery])? = await Task.detached(priority: .userInitiated) {
-            let L = Store.loadWith(files: files, main: main, ops: ops)
+            let L = Store.loadWith(files: files, main: main, ops: ops, written: written)
             if L.txns.isEmpty && L.files.isEmpty { return nil }
             return (L, Derived(L, receivable: receivable), Store.ledgerQueries(L, files: files, ops: ops))
         }.value
@@ -925,6 +929,17 @@ enum Prefs {
     }
 
     /// ledger-x.json from the downloaded files, with queued changes applied
+    func writtenPaths() -> Set<String> { writtenData.ledger == cfg.id ? writtenData.paths : [] }
+
+    /// write an attachment; until the tree is read again, the ledger counts it as in the repository
+    func writeData(_ path: String, data: Data, message: String, to destination: LedgerBackend) async throws {
+        let ledgerID = cfg.id
+        try await destination.writeData(path, data: data, message: message)
+        guard cfg.id == ledgerID else { return }
+        if writtenData.ledger != ledgerID { writtenData = (ledgerID, []) }
+        writtenData.paths.insert(path)
+    }
+
     nonisolated static func readConfig(files: [String: String], ops: [Op]) -> LedgerXConfig? {
         let path = LedgerXConfig.path
         let base = files[path].flatMap { BlobCache.get($0) }
@@ -933,9 +948,10 @@ enum Prefs {
         return LedgerXConfig.parse(text)
     }
 
-    nonisolated static func loadWith(files: [String: String], main: String, ops: [Op]) -> Ledger {
-        // every file in the repository, new ones from the queue too, for include "…/*.bean"
-        let all = { Array(Set(files.keys).union(ops.filter { $0.kind == .insert || $0.kind == .write }.map { $0.path })) }
+    /// `written`: attachments already in the repository that `files` doesn't have yet (`writtenPaths`)
+    nonisolated static func loadWith(files: [String: String], main: String, ops: [Op], written: Set<String> = []) -> Ledger {
+        // every file in the repository, new ones from the queue too, for include "…/*.bean" and documents
+        let all = { Array(Set(files.keys).union(ops.filter { $0.kind == .insert || $0.kind == .write }.map { $0.path }).union(written)) }
         return loadLedger(root: main, listFiles: all) { path in
             var text = ""
             if let sha = files[path] {
@@ -987,12 +1003,13 @@ enum Prefs {
         let base = pending.filter { $0.failed == nil && $0.held == nil }
         let mine = Set(ops.map { $0.id })
         let after = base.filter { !mine.contains($0.id) } + ops.map { var o = $0; o.held = nil; return o }
+        let written = writtenPaths()
         let cachedBefore = L != nil && canReuseBuiltLedger(built: builtLedger, complete: builtLedgerComplete, files: files, ops: base) ? L : nil
         return await Task.detached(priority: .userInitiated) {
             let timing = SaveTiming()
-            let b = cachedBefore ?? Store.loadWith(files: files, main: main, ops: base)
+            let b = cachedBefore ?? Store.loadWith(files: files, main: main, ops: base, written: written)
             timing.record(cachedBefore == nil ? "review-before-built" : "review-before-reused")
-            let a = Store.loadWith(files: files, main: main, ops: after)
+            let a = Store.loadWith(files: files, main: main, ops: after, written: written)
             timing.record("review-after-built")
             if a.txns.isEmpty && a.files.isEmpty { return [] }
             let result = reviewChange(before: b, after: a)
@@ -1167,6 +1184,7 @@ enum Prefs {
                 break
             } catch let e as GitHubError where (e.status == 409 || e.status == 412 || e.status == 422) && attempt == 0 {
                 tree = try await backend.fetchTree()
+                writtenData.paths = []
                 saveTree()
             }
         }
