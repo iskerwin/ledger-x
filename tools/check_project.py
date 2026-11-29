@@ -86,7 +86,7 @@ workflow = '\n'.join((ci, dev, release, preview, full, runner, (ROOT/'tools/sele
 require('workflow_call:' in full and 'concurrency:' not in full and 'contents: write' not in full
         and 'actions: write' not in full and not re.search(r'\b(?:vars|secrets)\s*[.\[]', full)
         and 'uses: ./.github/actions/ledger-run' in full and 'cache_epoch: ${{ inputs.cache_epoch }}' in full
-        and 'LEDGER_SHARD: ${{ matrix.shard }}' in full and 'python3 tools/ship.py combine' in full
+        and 'LEDGER_SHARD: ${{ matrix.shard }}' in full and 'uv run tools/ship.py combine' in full
         and 'uses: ./.github/workflows/full.yml' in ci and 'uses: ./.github/workflows/full.yml' in release
         and "needs.full.result == 'success' || needs.full.result == 'skipped'" in release,
         'The full suite must run as two read-only halves joined into one record, for CI and before Release')
@@ -114,8 +114,10 @@ require('pull_request:' in ci and 'runs-on: macos-26' in gate
         'Pull requests need one read-only gate and must not publish')
 require("if: inputs.check_only != 'true' && always()" in runner and 'actions/upload-artifact@v7' in runner,
         'Cloud runs must preserve failed-run evidence outside the load-only PR check')
-require('actions/checkout@v7' in workflow and 'actions/setup-python@v7' in workflow and 'actions/cache@v6' in runner,
-        'Cloud workflow must use current major versions of checkout, setup-python and cache')
+# setup-uv 只发布完整版本号的标签（没有 v10 这样的主版本标签），必须写全
+uv_pins = re.findall(r'astral-sh/setup-uv@(\S+)', workflow)
+require('actions/checkout@v7' in workflow and uv_pins and all(re.fullmatch(r'v\d+\.\d+\.\d+', pin) for pin in uv_pins) and 'setup-python' not in workflow and 'pip install' not in workflow and 'actions/cache@v6' in runner,
+        'Cloud workflow must use current major versions of checkout and cache, pin setup-uv to a full version, and install Python only through uv')
 require('Xcode_26.6.app' in workflow and 'bash tools/select_xcode.sh' in runner and 'bash tools/select_xcode.sh' in gate
         and 'inputs.cache_epoch' in runner and 'contents: write' not in ci
         and all('uses: ./.github/actions/ledger-run' in item for item in (ci, dev, release, preview)),
@@ -225,15 +227,16 @@ for m in re.finditer(r'\.(?:sheet|fullScreenCover)\(', root):
     require('.tint(Color.jadeInk)' in body and '.environment(\\.locale, AppLanguage.current.locale)' in body,
             f'Ledger/LedgerApp.swift:{line}: a sheet on RootView must set .tint(Color.jadeInk) and the app language itself')
 
-# every institution the card face knows has its built-in icon, and every icon an institution or an account group's
-# (FaceMarks.groups): a single-colour vector drawn in the card's ink
+# every institution and subscription service the card face knows has its built-in icon, and every icon is one of
+# theirs or an account group's (FaceMarks.groups): a single-colour vector drawn in the card's ink
 face = (ROOT/'Ledger/Views/AccountFace.swift').read_text()
-looks = set(re.findall(r'^\s*"(\w+)": look\(', face, re.M))
+services = (ROOT/'Ledger/Views/SubscriptionCards.swift').read_text()
+looks = set(re.findall(r'^\s*"(\w+)": look\(', face + services, re.M))
 group_marks = re.search(r'static let groups = \[([^\]]*)\]', face)
 looks |= set(re.findall(r'"\w+": "(\w+)"', group_marks.group(1) if group_marks else ''))
 marks_dir = ROOT/'Ledger/Assets.xcassets/FaceMarks'
 marks = {p.stem for p in marks_dir.glob('*.imageset')}
-require(looks and looks == marks, f'Ledger/Assets.xcassets/FaceMarks: icons {sorted(marks - looks)} have no institution, institutions {sorted(looks - marks)} have no icon')
+require(looks and looks == marks, f'Ledger/Assets.xcassets/FaceMarks: icons {sorted(marks - looks)} have no institution or service, institutions and services {sorted(looks - marks)} have no icon')
 for name in sorted(marks & looks):
     spec = json.loads((marks_dir/f'{name}.imageset/Contents.json').read_text())
     files = [i.get('filename') for i in spec.get('images', [])]

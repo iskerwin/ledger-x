@@ -84,6 +84,10 @@ Open the app and choose **Try the demo ledger**: no sign-up, no token and no rep
 
 [Developer handbook (Chinese)](docs/development/README.md) · [Changelog](CHANGELOG.md) · Report problems in [Issues](https://github.com/iskerwin/ledger-x/issues)
 
-Before opening a PR, read the handbook's [02 Bookkeeping and data rules](docs/development/02-记账与数据规范.md), [03 Architecture](docs/development/03-技术架构与代码导航.md) and [04 Cloud testing and release](docs/development/04-云端测试与发布.md). One change per PR; run `python3 tools/ship.py check` locally, and before merging, "Ledger CI / gate" must pass with the branch up to date with main; show interface or interaction changes in a preview build first. The PR template lists what's required for the CHANGELOG, English strings, the in-app guide and the on-phone acceptance checklist. Use made-up data only; never commit real statements or accounts.
+Before opening a PR, read the handbook's [02 Bookkeeping and data rules](docs/development/02-记账与数据规范.md), [03 Architecture](docs/development/03-技术架构与代码导航.md) and [04 Cloud testing and release](docs/development/04-云端测试与发布.md). One change per PR; run `uv run tools/ship.py check` locally, and before merging, "Ledger CI / gate" must pass with the branch up to date with main; show interface or interaction changes in a preview build first. The PR template lists what's required for the CHANGELOG, English strings, the in-app guide and the on-phone acceptance checklist. Use made-up data only; never commit real statements or accounts.
+
+## License
+
+[MIT](LICENSE)
 
 <sub>Screenshots use made-up demo data. When giving feedback in public, please don't upload real statements, accounts or transaction numbers.</sub>
