@@ -27,7 +27,7 @@ final class BeancountRulesTests: XCTestCase {
         """)
         XCTAssertEqual(hard(L).count, 1, L.errors.map(\.msg).joined(separator: "\n"))
         XCTAssertEqual(L.txns.last?.postings.count, 0)
-        XCTAssertEqual(L.final["Assets:A"]?["USD"] ?? 0, 0, accuracy: 1e-9)
+        XCTAssertEqual(L.final["Assets:A"]?["USD"] ?? 0, -10, accuracy: 1e-9)
         XCTAssertEqual(L.final["Assets:S"]?["HOOL"] ?? 0, 1, accuracy: 1e-9)
     }
 
@@ -37,6 +37,9 @@ final class BeancountRulesTests: XCTestCase {
         2020-01-01 open Assets:A
         2020-01-01 open Assets:S
         2020-01-01 open Expenses:Fee
+        2020-01-02 * "buy"
+          Assets:S   1 HOOL {10 USD}
+          Assets:A  -10 USD
         2020-01-03 * "wrong lot and a fee"
           Assets:S  -1 HOOL {20 USD}
           Assets:A   20 USD

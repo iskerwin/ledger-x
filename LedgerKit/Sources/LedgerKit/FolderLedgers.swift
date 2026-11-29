@@ -30,10 +30,11 @@ func folderListing(_ folder: URL, adding written: [String]) -> [String] {
 
 /// The ledger in `folder` read from `root`, with `written` standing in for those files. Each file's bytes are taken
 /// before its text: changed in between, the bytes kept are the older ones, and the next look reads it again.
-func readFolderLedger(root: String, folder: URL, written: [String: String] = [:]) -> FolderLoad {
+/// `blobs`: files the save writes too (attachments), listed as there.
+func readFolderLedger(root: String, folder: URL, written: [String: String] = [:], blobs: [String] = []) -> FolderLoad {
     var reads = FolderReads(root: root)
     let ledger = loadLedger(root: root, listFiles: {
-        let listing = folderListing(folder, adding: Array(written.keys))
+        let listing = folderListing(folder, adding: Array(written.keys) + blobs)
         reads.listing = listing
         return listing
     }) { path in
