@@ -27,7 +27,7 @@
     "LedgerKit/Tests/LedgerKitTests/Fixtures/money/main.bean": "00df803c2b9601846cf4258810a269b5b734301ec95731e7a0f72488ee39685b",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/money/realistic-years.json": "806e36f438c46e7ef1c296a2b03247ef14afdf56dd12fec87456a5b7e74487cf",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/money/realistic.json": "b18cf80a76ce265eb1ae1e18da37dfa6e61aa2b1b38ce634dde08b1fe02fa8c7",
-    "LedgerKit/Tests/LedgerKitTests/Fixtures/plugins/expected.json": "c3552eb35e2da8b10fe4e58e8581cca89d62ec4dee8b430eb34e55a20de9f108",
+    "LedgerKit/Tests/LedgerKitTests/Fixtures/plugins/expected.json": "e5b8968b7349da96cda49788f7367dcfb8a84e810f782ee3ec4fc6db700a298e",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/plugins/main.bean": "37e1a07f3f1388d34d2c3c153f480d8d29043351dedac7f9e2a77a5e74b9a2f4",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/plugins/more.bean": "428cb82b2238ccabf6b3717827f07a496102a9f748e9dbcedd2eb1007ceda5fe",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/realistic/accounts/assets.bean": "6821faaf548db561e0ad5a6fccbc947dc6ced48a71be7f1b6b0c6d8c0c412014",
