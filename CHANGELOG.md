@@ -19,6 +19,8 @@
 
 ### 修复
 
+- 账本主文件用通配符读入一个文件夹（如 `include "journals/*.bean"`）时，新的一年记第一笔账不再给主文件多加一行 `include "journals/2027.bean"`：那一行会让 Beancount 把同一个文件读两次，bean-check 报 Duplicate filename parsed。按仓库结构整理条目时也一样。
+- 备注、说明、付款方、事件等文字里的反斜杠 `\` 不再丢失：以前原样写入账本，Beancount 读的时候会把它去掉（`C:\files` 读成 `C:files`）。现在写成 `\\`，账本里手写的 `\n`、`\t` 等也按 Beancount 的读法显示。
 - 新建或重命名账户、记一笔里直接输入新账户、预算和工资条目里的账户，不再接受 Beancount 不认的账户名（如 `Assets:钱包`，大类之后要以大写字母或数字开头），以前能保存、之后 bean-check 报错；批次方法不再提供 AVERAGE（Beancount 3 不能按它卖出），已设为 AVERAGE 的账户仍显示原来的值。
 
 ## 1.0.17（2026-11-20 发布）
