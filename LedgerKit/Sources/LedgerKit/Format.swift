@@ -324,7 +324,7 @@ public func applyOps(_ text0: String, path: String, ops: [Op], strict: Bool = fa
         switch op.kind {
         case .insert: text = insertEntry(text, op.text ?? "", op.date ?? "")
         case .link: text = addLinkToHeader(text, op) ?? text
-        case .include: if let l = op.line, !text.contains(l) { text = addInclude(text, l) }
+        case .include: if let l = op.line, !text.contains(l), !includeCovers(text, l) { text = addInclude(text, l) }
         case .remove:
             if let r = applyRemove(text, op) { text = r }
             else if strict { throw ConflictError(label: op.label ?? "") }
@@ -529,6 +529,16 @@ public func addLinkToHeader(_ text: String, _ op: Op) -> String? {
     if lines[idx].split(whereSeparator: { $0 == " " || $0 == "\t" }).contains(where: { String($0) == lastWord }) { return text }
     lines[idx] = trimTrailing(lines[idx]) + add
     return lines.joined(separator: "\n")
+}
+
+/// whether a wildcard include in `text` already reads the file `line` includes (both relative to that file):
+/// Beancount globs every include, so a second line for it reads the file twice ("Duplicate filename parsed")
+func includeCovers(_ text: String, _ line: String) -> Bool {
+    guard let target = line.components(separatedBy: "\"").dropFirst().first else { return false }
+    let file = normalizePath(target)
+    return parseFile(text, file: "").includes.contains { inc in
+        inc.contains { "*?[".contains($0) } && !inc.hasPrefix("/") && globMatch(normalizePath(inc), file)
+    }
 }
 
 public func addInclude(_ text: String, _ line: String) -> String {
