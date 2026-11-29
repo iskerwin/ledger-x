@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -29,9 +30,23 @@ def sha256(path: Path) -> str:
 
 
 def gh_download(release: dict, into: Path) -> Path:
-    subprocess.run(['gh', 'release', 'download', release['tag'], '--repo', release['repo'],
-                    '--pattern', release['asset'], '--dir', str(into)], check=True)
+    got = subprocess.run(['gh', 'release', 'download', release['tag'], '--repo', release['repo'],
+                          '--pattern', release['asset'], '--dir', str(into)], capture_output=True, text=True)
+    if got.returncode:
+        raise RuntimeError(f"cannot download {release['asset']} {release['tag']}: {got.stderr.strip()}\n"
+                           + access(release['repo']))
     return into / release['asset']
+
+
+def access(repo: str) -> str:
+    """What the token can see, to tell a missing release from a token without access to the repository."""
+    if not (os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')) and os.environ.get('CI'):
+        return 'GH_TOKEN is empty: is the ADZUKI_TOKEN secret set?'
+    seen = subprocess.run(['gh', 'api', f'repos/{repo}', '--jq', '.full_name'], capture_output=True, text=True)
+    if seen.returncode:
+        return (f'the token cannot see {repo} ({seen.stderr.strip()}): it needs access to that repository '
+                'with Contents: Read-only')
+    return f'the token sees {repo}; check the tag and asset in release.json'
 
 
 def fetch(release: dict, vendor: Path = VENDOR, download=gh_download) -> bool:
