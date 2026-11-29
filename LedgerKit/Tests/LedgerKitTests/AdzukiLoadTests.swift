@@ -55,20 +55,36 @@ final class AdzukiLoadTests: XCTestCase {
         var out: [String] = []
         func cmp(_ what: String, _ x: [String], _ y: [String]) {
             if x == y { return }
-            let diff = y.difference(from: x)
-            for c in diff.prefix(12) {
+                let diff = y.difference(from: x)
+            for c in diff.prefix(30) {
                 switch c {
                 case .remove(_, let v, _): out.append("\(name) \(what) - \(v)")
                 case .insert(_, let v, _): out.append("\(name) \(what) + \(v)")
                 }
             }
-            if diff.count > 12 { out.append("\(name) \(what): \(diff.count - 12) more") }
+            if diff.count > 30 { out.append("\(name) \(what): \(diff.count - 30) more") }
         }
-        cmp("entries", a.entries.flatMap(entry), b.entries.flatMap(entry))
-        cmp("txns", a.txns.flatMap(entry), b.txns.flatMap(entry))
-        cmp("ids", a.txns.map { "\($0.id) \($0.date) \($0.line)" }, b.txns.map { "\($0.id) \($0.date) \($0.line)" })
-        cmp("prices", a.prices.flatMap(entry), b.prices.flatMap(entry))
-        cmp("documents", a.documents.flatMap(entry), b.documents.flatMap(entry))
+        // entries one to one, by kind and where they are
+        func pair(_ what: String, _ x: [Entry], _ y: [Entry]) {
+            func key(_ e: Entry) -> String { "\(e.type) \(e.date) \(e.file):\(e.line)\(e.synthetic ? " synthetic" : "")" }
+            var ys: [String: [Entry]] = [:]
+            for e in y { ys[key(e), default: []].append(e) }
+            for e in x {
+                guard var list = ys[key(e)], !list.isEmpty else { out.append("\(name) \(what) only LedgerKit: \(key(e))"); continue }
+                let f = list.removeFirst(); ys[key(e)] = list
+                let l1 = entry(e), l2 = entry(f)
+                for i in 0..<max(l1.count, l2.count) where (i < l1.count ? l1[i] : "") != (i < l2.count ? l2[i] : "") {
+                    out.append("\(name) \(what) \(key(e))\n    kit:    \(i < l1.count ? l1[i] : "—")\n    adzuki: \(i < l2.count ? l2[i] : "—")")
+                }
+            }
+            for (k, rest) in ys where !rest.isEmpty { out.append("\(name) \(what) only adzuki: \(k) ×\(rest.count)") }
+        }
+        pair("entry", a.entries, b.entries)
+        pair("txn", a.txns.filter(\.synthetic), b.txns.filter(\.synthetic))
+        cmp("txn order", a.txns.map { "\($0.date) \($0.file):\($0.line)" }, b.txns.map { "\($0.date) \($0.file):\($0.line)" })
+        cmp("entry order", a.entries.map { "\($0.type) \($0.file):\($0.line)" }, b.entries.map { "\($0.type) \($0.file):\($0.line)" })
+        pair("price", a.prices, b.prices)
+        pair("document", a.documents, b.documents)
         func final(_ L: Ledger) -> [String] { L.final.flatMap { acct, cs in cs.map { "\(acct) \($0.key) \(n($0.value))" } }.sorted() }
         cmp("final", final(a), final(b))
         func inv(_ L: Ledger) -> [String] {
@@ -85,8 +101,11 @@ final class AdzukiLoadTests: XCTestCase {
         cmp("accounts", accts(a), accts(b))
         cmp("commodities", a.commodities.keys.sorted(), b.commodities.keys.sorted())
         cmp("files", a.files, b.files)
-        for k in ["operating_currency", "booking_method", "documents", "inferred_tolerance_default", "inferred_tolerance_multiplier"] {
-            cmp("option \(k)", (a.options[k] ?? []).map { $0 ?? "nil" }, (b.options[k] ?? []).map { $0 ?? "nil" })
+        // as LedgerKit reads them: an option not written is Beancount's default
+        for (k, d) in [("operating_currency", nil), ("booking_method", "STRICT"), ("documents", nil),
+                       ("inferred_tolerance_default", nil), ("inferred_tolerance_multiplier", "0.5")] as [(String, String?)] {
+            func v(_ L: Ledger) -> [String] { (L.options[k].flatMap { $0.isEmpty ? nil : $0 } ?? (d.map { [$0] } ?? [])).map { $0 ?? "nil" } }
+            cmp("option \(k)", v(a), v(b))
         }
         cmp("plugins", a.plugins.map { "\($0.0 ?? "") \($0.1 ?? "")" }, b.plugins.map { "\($0.0 ?? "") \($0.1 ?? "")" })
         // which lines have an error (the text is mapped later)

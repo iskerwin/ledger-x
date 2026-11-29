@@ -92,15 +92,16 @@ private struct AdzukiAssembly {
         var implicit: [String: [Entry]] = [:]   // by the transaction they come from
         for d in l.directives {
             guard let e = entry(d) else { continue }
-            if let s = d.source {
+            // implicit_prices: given its transaction's place and text
+            if e.type == .price, e.meta["__implicit_prices__"] != nil {
+                e.synthetic = true; e.src = ""; implicit["\(e.file)|\(e.line)", default: []].append(e)
+            } else if let s = d.source {
                 if case .pad = d.kind { padAt[key(s)] = e }
                 if case .transaction = d.kind, pads.contains(key(s)) {
                     e.synthetic = true; e.meta = Meta()
                     padding.append((e, key(s))); continue
                 }
                 parsed.append((e, (fileOrder[repoPath(s.file)] ?? 0) << 32 | Int(s.start)))
-            } else if e.type == .price, e.meta["__implicit_prices__"] != nil {
-                e.synthetic = true; implicit["\(e.file)|\(e.line)", default: []].append(e)
             } else {
                 e.synthetic = true; made.append(e)
             }
