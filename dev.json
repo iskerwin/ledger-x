@@ -20,6 +20,16 @@
       "versions": [
         {
           "version": "1.0.18",
+          "buildVersion": "78.1",
+          "date": "2026-11-29T12:10:20Z",
+          "localizedDescription": "# Ledger X 1.0.18 预览\n\n版本 1.0.18 · 构建 78.1 · preview/escape-include aa25d87 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
+          "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa",
+          "size": 11328777,
+          "minOSVersion": "17.0",
+          "sha256": "f50cc75dc167936ffc83fe7da7803735535849343fb1095db24ef4ee3595fba5"
+        },
+        {
+          "version": "1.0.18",
           "buildVersion": "78",
           "date": "2026-11-29T09:07:17Z",
           "localizedDescription": "# Ledger X 1.0.18 开发版\n\n版本 1.0.18 · 构建 78 · main fdedb10 。\n\n## 本次更新\n\n- 本次没有新增用户可见的功能或修复记录，为重新构建或发布流程维护。",
@@ -27,16 +37,6 @@
           "size": 11330691,
           "minOSVersion": "17.0",
           "sha256": "49455964ed0f1f789b673d0c63e24f0e343be7a426e1fd48555b2c0a05d89470"
-        },
-        {
-          "version": "1.0.18",
-          "buildVersion": "77.4",
-          "date": "2026-11-29T07:28:52Z",
-          "localizedDescription": "# Ledger X 1.0.18 预览\n\n版本 1.0.18 · 构建 77.4 · preview/adzuki-measure e3ece52 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
-          "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa",
-          "size": 12555002,
-          "minOSVersion": "17.0",
-          "sha256": "7838fcbd0ac76bdb23901074f99bb40f142c3caf1df6248632e0bcc8ffe1d7b0"
         },
         {
           "version": "1.0.17",
@@ -218,10 +218,10 @@
         }
       },
       "version": "1.0.18",
-      "versionDate": "2026-11-29T09:07:17Z",
-      "versionDescription": "# Ledger X 1.0.18 开发版\n\n版本 1.0.18 · 构建 78 · main fdedb10 。\n\n## 本次更新\n\n- 本次没有新增用户可见的功能或修复记录，为重新构建或发布流程维护。",
-      "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa",
-      "size": 11330691
+      "versionDate": "2026-11-29T12:10:20Z",
+      "versionDescription": "# Ledger X 1.0.18 预览\n\n版本 1.0.18 · 构建 78.1 · preview/escape-include aa25d87 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
+      "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa",
+      "size": 11328777
     }
   ],
   "news": []
