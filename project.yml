@@ -9,6 +9,9 @@ options:
 packages:
   LedgerKit:
     path: LedgerKit
+  # adzuki on this measuring branch only (tools/adzuki/fetch.py fills its Vendor/ before the build)
+  Adzuki:
+    path: tools/adzuki
 targets:
   Ledger:
     type: application
@@ -31,6 +34,8 @@ targets:
           fi
     dependencies:
       - package: LedgerKit
+      - package: Adzuki
+        product: Adzuki
     info:
       path: Ledger/Info.plist
       properties:

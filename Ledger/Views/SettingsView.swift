@@ -379,6 +379,10 @@ struct AdvancedPage: View {
 
 /// 关于: the version, and what the ledger stays
 struct AboutPage: View {
+    @Environment(Store.self) private var store
+    @State private var adzuki: String?
+    @State private var measuring = false
+
     var body: some View {
         Form {
             Section {
@@ -396,6 +400,14 @@ struct AboutPage: View {
             Section {
                 Text(LS("账本始终为标准 Beancount 文本文件：本应用写入的内容在电脑上 git pull 后即可查看，并可继续使用 Fava、bean-check 等工具处理。"))
                     .font(.subheadline).foregroundStyle(.secondary)
+            }
+            // the measuring preview only: adzuki beside LedgerKit on this phone's ledger
+            Section {
+                Button {
+                    Task { measuring = true; adzuki = await store.measureAdzuki(); measuring = false }
+                } label: { Text(verbatim: measuring ? "正在测量…" : "测量 adzuki") }
+                .disabled(measuring)
+                if let adzuki { Text(verbatim: adzuki).font(.footnote.monospaced()).textSelection(.enabled) }
             }
         }
         .navigationTitle(LS("关于 Ledger X"))
