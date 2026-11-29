@@ -18,6 +18,24 @@ final class AdzukiLoadTests: XCTestCase {
         XCTAssertEqual(L.txns.count, Self.load("realistic", adzuki: false).txns.count)
     }
 
+    /// `**/` in an include is any number of folders, none too, as Beancount globs (checked with Beancount 3.2.0:
+    /// `more/**/*.bean` reads more/top.bean and more/x/deep.bean); hidden names only by a pattern that names them
+    func testIncludeWildcards() {
+        let files: [String: String] = [
+            "main.bean": "include \"accounts.bean\"\ninclude \"more/**/*.bean\"\n",
+            "accounts.bean": "2025-01-01 open Assets:Bank CNY\n2025-01-01 open Expenses:Food\n",
+            "more/x/deep.bean": "2026-06-01 * \"c\"\n  Expenses:Food  3.00 CNY\n  Assets:Bank\n",
+            "more/top.bean": "2026-07-01 * \"d\"\n  Expenses:Food  4.00 CNY\n  Assets:Bank\n",
+            "more/.hidden/x.bean": "2026-08-01 * \"e\"\n  Expenses:Food  5.00 CNY\n  Assets:Bank\n",
+        ]
+        let L = loadLedgerAdzuki(root: "main.bean", listFiles: { Array(files.keys) }) { p in
+            guard let t = files[p] else { throw NSError(domain: "x", code: 1) }
+            return t
+        }
+        XCTAssertEqual(L.errors.map(\.msg), [])
+        XCTAssertEqual(L.txns.map(\.narration).sorted(), ["c", "d"])
+    }
+
     static func load(_ name: String, adzuki: Bool) -> Ledger {
         let dir = fixtureURL(name)
         let files = ((try? FileManager.default.subpathsOfDirectory(atPath: dir.path)) ?? []).filter {

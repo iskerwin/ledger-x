@@ -469,8 +469,14 @@ final class Repo: Adzuki.FileSource, @unchecked Sendable {
         guard let p = inside(pattern) else { return [] }
         // Beancount globs every include, a plain path too: without a file list, a plain path is there when it reads
         guard let paths else { return p.contains(where: { "*?[".contains($0) }) || !exists(path: pattern) ? [] : [pattern] }
-        // as Python's glob: `*` stops at a slash and skips names that start with a dot
-        return paths.filter { fnmatch(p, $0, FNM_PATHNAME | FNM_PERIOD) == 0 }.sorted().map(outside)
+        // as Beancount's glob (Python's, recursive): `*` stops at a slash, `**/` is any number of folders, none too;
+        // a name that starts with a dot only by a pattern part that does
+        let parts = p.split(separator: "/", omittingEmptySubsequences: false)
+        return paths.filter { path in
+            globMatch(p, path) && !zip(path.split(separator: "/"), parts + Array(repeating: "", count: 64)).contains { name, part in
+                name.hasPrefix(".") && !part.hasPrefix(".")
+            }
+        }.sorted().map(outside)
     }
 
     func exists(path: String) -> Bool {
