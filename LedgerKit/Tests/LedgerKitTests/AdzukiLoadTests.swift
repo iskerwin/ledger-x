@@ -10,6 +10,14 @@ final class AdzukiLoadTests: XCTestCase {
 
     static let sets = ["full", "errors", "realistic", "plugins", "docs", "money"]
 
+    /// as `loadSet`: no file list, so includes are read by name
+    func testIncludesWithoutAFileList() {
+        let dir = fixtureURL("realistic")
+        let L = loadLedgerAdzuki(root: "main.bean") { try String(contentsOf: dir.appendingPathComponent($0), encoding: .utf8) }
+        XCTAssertEqual(L.files, loadSet("realistic").files)
+        XCTAssertEqual(L.txns.count, Self.load("realistic", adzuki: false).txns.count)
+    }
+
     static func load(_ name: String, adzuki: Bool) -> Ledger {
         let dir = fixtureURL(name)
         let files = ((try? FileManager.default.subpathsOfDirectory(atPath: dir.path)) ?? []).filter {
@@ -162,6 +170,7 @@ final class AdzukiLoadTests: XCTestCase {
         "errors inventory - Assets:A 20.000000 USD ",
         "errors inventory + Assets:A 0.000000 USD ",
         "errors error only adzuki main.bean:13 No position matches \"Assets:S\" against balance",
+        "errors rates - CNY 2020-01-06 1.000000",
         "plugins error only LedgerKit main.bean:20 缺少 commodity 声明：JPY（check_commodity）",
         "plugins error only LedgerKit main.bean:84 缺少 commodity 声明：GBP（check_commodity）",
         "plugins error only LedgerKit main.bean:88 缺少 commodity 声明：EUR（check_commodity）",

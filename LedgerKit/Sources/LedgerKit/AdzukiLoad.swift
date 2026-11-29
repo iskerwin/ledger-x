@@ -467,8 +467,10 @@ final class Repo: Adzuki.FileSource, @unchecked Sendable {
 
     func glob(pattern: String) throws -> [String] {
         guard let p = inside(pattern) else { return [] }
+        // Beancount globs every include, a plain path too: without a file list, a plain path is there when it reads
+        guard let paths else { return p.contains(where: { "*?[".contains($0) }) || !exists(path: pattern) ? [] : [pattern] }
         // as Python's glob: `*` stops at a slash and skips names that start with a dot
-        return (paths ?? []).filter { fnmatch(p, $0, FNM_PATHNAME | FNM_PERIOD) == 0 }.sorted().map(outside)
+        return paths.filter { fnmatch(p, $0, FNM_PATHNAME | FNM_PERIOD) == 0 }.sorted().map(outside)
     }
 
     func exists(path: String) -> Bool {
