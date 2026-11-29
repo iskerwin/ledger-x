@@ -412,9 +412,9 @@
   ],
   [
    "2026-10-01 * \"IBKR\" \"sell too much\"\n  Assets:Brokerage:IBKR:Stock  -1000 AAPL {} @ 200 USD\n  Assets:Brokerage:IBKR:Cash  200000.00 USD\n  Income:Invest:Gain",
-   1,
-   null,
-   1,
+   0,
+   "Assets:Brokerage:IBKR:Stock 的 AAPL 不够减：需要 1,000.0000，只有 22.0000",
+   0,
    1
   ],
   [
@@ -469,8 +469,8 @@
   ],
   [
    "2026-10-01 * \"IBKR\" \"sell too much\"\n  Assets:Brokerage:IBKR:Stock  -1000 AAPL {} @ 200 USD\n  Assets:Brokerage:IBKR:Cash  200000.00 USD\n  Income:Invest:Gain",
-   1,
-   null
+   0,
+   "Assets:Brokerage:IBKR:Stock 的 AAPL 不够减：需要 1,000.0000，只有 22.0000"
   ],
   [
    "2026-10-01 balance Assets:Bank:CGB 1.00 CNY\n2026-10-01 price USD 7.1 CNY\n2026-10-02 open Assets:New CNY",
