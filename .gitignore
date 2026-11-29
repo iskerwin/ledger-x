@@ -23,5 +23,5 @@ samples/
 .DS_Store
 .venv/
 
-# adzuki release for tools/adzuki/Parity, from tools/adzuki/fetch.py
-tools/adzuki/Parity/Vendor/
+# adzuki release for tools/adzuki (the Adzuki package), from tools/adzuki/fetch.py
+tools/adzuki/Vendor/

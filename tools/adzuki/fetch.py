@@ -1,4 +1,4 @@
-"""Fetch the pinned adzuki release (release.json) into Parity/Vendor/, checking its SHA-256.
+"""Fetch the pinned adzuki release (release.json) into Vendor/ (the Adzuki package beside it), checking its SHA-256.
 
 Usage: uv run tools/adzuki/fetch.py
 
@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-VENDOR = HERE / 'Parity' / 'Vendor'
+VENDOR = HERE / 'Vendor'
 
 
 def sha256(path: Path) -> str:
