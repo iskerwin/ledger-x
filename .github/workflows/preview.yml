@@ -27,3 +27,4 @@ jobs:
       - uses: ./.github/actions/ledger-run
         with:
           cache_epoch: ${{ vars.LEDGER_CACHE_EPOCH || '1' }}
+          adzuki_token: ${{ secrets.ADZUKI_TOKEN }}
