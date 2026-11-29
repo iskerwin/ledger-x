@@ -70,6 +70,30 @@ final class FolderLedgersTests: XCTestCase {
         same(reloaded, readFolderLedger(root: "main.bean", folder: folder).ledger)
     }
 
+    /// A new year's file that `include "journals/*.bean"` already reads gets no include line of its own: Beancount
+    /// globs every include, so a second one reads the file twice and bean-check reports "Duplicate filename parsed"
+    func testANewFileTheWildcardReadsGetsNoSecondInclude() throws {
+        let save = try prepareFolderSave(expense("2026-04-01"), folder: folder).get()
+        try commitFolderSave(save, folder: folder)
+        let main = try String(contentsOf: folder.appendingPathComponent("main.bean"), encoding: .utf8)
+        XCTAssertEqual(main.components(separatedBy: "\n").filter { $0.hasPrefix("include") }, ["include \"journals/*.bean\""])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("journals/2026.bean").path))
+        XCTAssertEqual(try XCTUnwrap(loadLedger(folder: folder)).txns.map(\.date).last, "2026-04-01")
+    }
+
+    func testAnIncludeIsWrittenOnlyWhenNoWildcardReadsTheFile() throws {
+        var op = Op(kind: .include, path: "main.bean")
+        op.line = "include \"journals/2027.bean\""
+        let globbed = "include \"journals/*.bean\"\n"
+        XCTAssertEqual(try applyOps(globbed, path: "main.bean", ops: [op]), globbed)
+        XCTAssertEqual(try applyOps("include \"./journals/**/*.bean\"\n", path: "main.bean", ops: [op]), "include \"./journals/**/*.bean\"\n")
+        // a wildcard for other files, or plain includes, still get it
+        XCTAssertEqual(try applyOps("include \"accounts/*.bean\"\n", path: "main.bean", ops: [op]),
+                       "include \"accounts/*.bean\"\ninclude \"journals/2027.bean\"\n")
+        XCTAssertEqual(try applyOps("include \"journals/2026.bean\"\n", path: "main.bean", ops: [op]),
+                       "include \"journals/2026.bean\"\ninclude \"journals/2027.bean\"\n")
+    }
+
     func testAnUnchangedFolderGivesTheSameLedgerBack() throws {
         let first = try XCTUnwrap(loadLedger(folder: folder))
         let parses = FolderLedgers.parses
