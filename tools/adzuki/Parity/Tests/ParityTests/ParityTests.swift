@@ -68,7 +68,7 @@ final class ParityTests: XCTestCase {
         for e in adz.errors where e.file.hasPrefix("<") && e.file.hasSuffix(">") && e.file != "<load>" {
             unplaced[String(e.file.dropFirst().dropLast()), default: 0] += 1
         }
-        func plugin(_ e: LedgerError) -> String? {
+        func plugin(_ e: LedgerKit.LedgerError) -> String? {
             unplaced.keys.first { e.msg.hasSuffix("（\($0)）") || e.msg.hasSuffix("(\($0))") }
         }
         for name in unplaced.keys.sorted() {
