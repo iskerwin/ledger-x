@@ -51,6 +51,7 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/full.yml
+    secrets: inherit
     with:
       source_sha: ${{ needs.plan.outputs.source_sha }}
       cache_epoch: ${{ vars.LEDGER_CACHE_EPOCH || '1' }}
@@ -82,3 +83,4 @@ jobs:
       - uses: ./.github/actions/ledger-run
         with:
           cache_epoch: ${{ vars.LEDGER_CACHE_EPOCH || '1' }}
+          adzuki_token: ${{ secrets.ADZUKI_TOKEN }}
