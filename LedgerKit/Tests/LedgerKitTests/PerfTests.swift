@@ -69,6 +69,10 @@ final class PerfTests: XCTestCase {
     func testBigLedger() throws {
         let text = Self.bigLedger()
         let L = time("load", max: 10) { loadLedger(root: "main.bean") { _ in text } }
+        // how the load splits, for M2 (adzuki books and checks, LedgerKit's parser keeps the text as written)
+        _ = time("parse only", max: 10) { parseFile(text, file: "main.bean") }
+        _ = time("adzuki load", max: 10) { adzukiRead(root: "main.bean", paths: ["main.bean"]) { _ in text } }
+        _ = time("adapter load", max: 10) { loadLedgerAdzuki(root: "main.bean", listFiles: { ["main.bean"] }) { _ in text } }
         XCTAssertGreaterThan(L.txns.count, Self.txns)
         let D = time("derived", max: 2) { Derived(L, today: "2025-01-01") }
         // every note is offered while one is typed: tens of thousands of them, on each key
