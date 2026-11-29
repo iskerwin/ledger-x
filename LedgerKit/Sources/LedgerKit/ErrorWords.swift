@@ -34,5 +34,7 @@ enum Said {
     static func ambiguous(_ a: String, _ c: String, _ spec: String) -> String {
         tr("\(a) 有多个 \(c) 批次符合 {\(spec)}，STRICT 无法确定", "\(a): several \(c) lots match {\(spec)}; ambiguous under STRICT")
     }
+    static func includeUnexpanded(_ inc: String) -> String { tr("无法展开 include \"\(inc)\"", "Cannot expand include \"\(inc)\"") }
+    static func includeNoMatch(_ inc: String) -> String { tr("include \"\(inc)\" 没有匹配的文件", "include \"\(inc)\" matches no file") }
     static func unrecognized(_ text: String) -> String { tr("无法识别：\(text)", "Unrecognized: \(text)") }
 }

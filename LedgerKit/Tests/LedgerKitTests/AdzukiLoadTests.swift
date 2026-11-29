@@ -101,6 +101,19 @@ final class AdzukiLoadTests: XCTestCase {
         XCTAssertEqual(listed.filter { !$0.soft }.map(\.msg), [Said.documentFolderMissing("docs")])
     }
 
+    /// an include that reads nothing is an error; a wildcard with no file list to match is what the app cannot do
+    func testIncludesThatReadNothing() {
+        let text = "include \"gone.bean\"\ninclude \"j/*.bean\"\n"
+        let listed = Self.adzuki(text).errors
+        XCTAssertEqual(listed.filter { !$0.soft }.map(\.msg), [Said.includeNoMatch("gone.bean"), Said.includeNoMatch("j/*.bean")])
+        let unlisted = loadLedgerAdzuki(root: "main.bean") { p in
+            guard p == "main.bean" else { throw CocoaError(.fileNoSuchFile) }
+            return text
+        }.errors
+        XCTAssertEqual(unlisted.filter { !$0.soft }.map(\.msg), [Said.includeNoMatch("gone.bean")])
+        XCTAssertEqual(unlisted.filter(\.soft).map(\.msg), [Said.includeUnexpanded("j/*.bean")])
+    }
+
     /// the pre-save check reports a new error on a balance directive other than the assertion failing
     func testAnAccountMisusedByABalanceIsReportedBeforeSaving() {
         let before = Self.adzuki("2026-01-01 open Assets:Cash CNY\n")

@@ -66,6 +66,11 @@ final class AdzukiErrors {
             case "Ambiguous matches for": e.msg = Said.ambiguous(a, c, spec)
             default: e.msg = Said.notEnough(a, c)
             }
+        } else if let g = m(#"File glob "(.+)" does not match any files"#) {
+            // a wildcard can't be expanded without the repository's file list: what the app cannot do
+            let inc = g[0], wild = inc.contains { "*?[".contains($0) }
+            e.msg = wild && !listed ? Said.includeUnexpanded(inc) : Said.includeNoMatch(inc)
+            e.soft = wild && !listed
         } else if let g = m(#"Invalid token: '(.*)'"#) {
             e.msg = Said.unrecognized(g[0])
         }

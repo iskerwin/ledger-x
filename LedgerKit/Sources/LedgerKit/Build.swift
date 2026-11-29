@@ -342,11 +342,11 @@ public func loadLedger(root: String = "main.bean", listFiles: (() -> [String])? 
             if inc.contains("*") || inc.contains("?") || inc.contains("[") {
                 // a wildcard: the matching files in name order, as Beancount does
                 guard let all = listFiles?() else {
-                    errors.append(softError(path, tr("无法展开 include \"\(inc)\"", "Cannot expand include \"\(inc)\"")))
+                    errors.append(softError(path, Said.includeUnexpanded(inc)))
                     continue
                 }
                 let hits = all.filter { globMatch(target, $0) }.sorted()
-                if hits.isEmpty { errors.append(softError(path, tr("include \"\(inc)\" 没有匹配的文件", "include \"\(inc)\" matches no file"))) }
+                if hits.isEmpty { errors.append(softError(path, Said.includeNoMatch(inc))) }
                 for h in hits { visit(h) }
                 continue
             }
