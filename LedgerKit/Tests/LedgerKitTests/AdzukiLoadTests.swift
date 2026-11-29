@@ -88,6 +88,10 @@ final class AdzukiLoadTests: XCTestCase {
         cmp("txn order", a.txns.map { "\($0.date) \($0.file):\($0.line)" }, b.txns.map { "\($0.date) \($0.file):\($0.line)" })
         cmp("entry order", a.entries.map { "\($0.type) \($0.file):\($0.line)" }, b.entries.map { "\($0.type) \($0.file):\($0.line)" })
         pair("price", a.prices, b.prices)
+        cmp("price order", a.prices.map { "\($0.date) \($0.currency ?? "") \(n($0.number)) \($0.quote ?? "")" },
+            b.prices.map { "\($0.date) \($0.currency ?? "") \(n($0.number)) \($0.quote ?? "")" })
+        func rates(_ L: Ledger) -> [String] { L.rates.flatMap { c, pts in pts.map { "\(c) \($0.date) \(n($0.v))" } }.sorted() }
+        cmp("rates", rates(a), rates(b))
         pair("document", a.documents, b.documents)
         func final(_ L: Ledger) -> [String] { L.final.flatMap { acct, cs in cs.map { "\(acct) \($0.key) \(n($0.value))" } }.sorted() }
         cmp("final", final(a), final(b))
@@ -129,16 +133,51 @@ final class AdzukiLoadTests: XCTestCase {
         return out
     }
 
-    /// where Beancount's answer is not LedgerKit's: a transaction it cannot book is left out (AVERAGE is not
-    /// supported; no lot to reduce), so the totals after it differ; errors are compared by position once their
-    /// messages are mapped (M2 step 3)
-    static let known = ["full entry txn 2020-01-05 main.bean:45", "errors entry txn 2020-01-06 main.bean:13",
-                        "full final ", "full inventory ", "errors final ", "errors inventory ",
-                        "full error only ", "errors error only ", "plugins error only "]
+    /// Where Beancount's answer is not LedgerKit's, each checked with Beancount 3.2.0: a transaction it cannot book
+    /// (AVERAGE is not supported; no lot to reduce) keeps no postings, so the totals after it differ; and the errors
+    /// that are only on one side, compared by text and position once their messages are mapped (M2 step 3).
+    static let unbooked = ["full entry txn 2020-01-05 main.bean:45\n", "errors entry txn 2020-01-06 main.bean:13\n"]
+    static let known: Set<String> = [
+        "full final - Income:Gain USD -895.000000",
+        "full final - Assets:Broker:Cash USD -1805.000000",
+        "full final - Assets:Broker:Avg HOOL 10.000000",
+        "full final + Assets:Broker:Avg HOOL 20.000000",
+        "full final + Assets:Broker:Cash USD -3105.000000",
+        "full final + Income:Gain USD -695.000000",
+        "full inventory - Income:Gain -895.000000 USD ",
+        "full inventory - Assets:Broker:Cash -1805.000000 USD ",
+        "full inventory + Assets:Broker:Avg 10.000000 HOOL {100.000000 USD 2020-01-04 }",
+        "full inventory + Assets:Broker:Cash -3105.000000 USD ",
+        "full inventory + Income:Gain -695.000000 USD ",
+        "full error only adzuki main.bean:14 Invalid account name: Assets:钱包:微信",
+        "full error only adzuki main.bean:64 Invalid account name: Assets:钱包:微信",
+        "full error only adzuki main.bean:45 AVERAGE method is not supported",
+        "full error only adzuki main.bean:72 File does not exist: \"/docs/x.pdf\"",
+        "full error only adzuki main.bean:68 Duplicate balance assertion with different amounts",
+        "errors final - Assets:S HOOL 0.000000",
+        "errors final - Assets:A USD 20.000000",
+        "errors final + Assets:A USD 0.000000",
+        "errors final + Assets:S HOOL 1.000000",
+        "errors inventory - Assets:S -1.000000 HOOL ",
+        "errors inventory - Assets:A 20.000000 USD ",
+        "errors inventory + Assets:A 0.000000 USD ",
+        "errors error only adzuki main.bean:13 No position matches \"Assets:S\" against balance",
+        "plugins error only LedgerKit main.bean:20 缺少 commodity 声明：JPY（check_commodity）",
+        "plugins error only LedgerKit main.bean:84 缺少 commodity 声明：GBP（check_commodity）",
+        "plugins error only LedgerKit main.bean:88 缺少 commodity 声明：EUR（check_commodity）",
+        "plugins error only LedgerKit main.bean:27 Assets:Savings 下面还有子账户，不能直接记账（leafonly）",
+        "plugins error only adzuki -:0 Missing Commodity directive for 'JPY' in 'Assets:Wallet'",
+        "plugins error only adzuki -:0 Missing Commodity directive for 'EUR' in 'Expenses:Travel'",
+        "plugins error only adzuki -:0 Missing Commodity directive for 'GBP' in 'Price Directive Context'"
+    ]
 
     func testSameAsLedgerKit() {
         var all: [String] = []
-        for s in Self.sets { all += Self.differences(s).filter { d in !Self.known.contains { d.hasPrefix($0) } } }
+        for s in Self.sets {
+            all += Self.differences(s).filter { d in
+                !Self.known.contains(d) && !(Self.unbooked.contains { d.hasPrefix($0) } && d.hasSuffix("adzuki: —"))
+            }
+        }
         print("ADZUKI-DIFF \(all.count)")
         for d in all { print("ADZUKI-DIFF " + d) }
         XCTAssertEqual(all, [], "adzuki's ledger differs from LedgerKit's: see ADZUKI-DIFF")
