@@ -7,16 +7,8 @@ public let NUM_END = 59
 @inline(__always) func jsLen(_ s: String) -> Int { s.utf16.count }
 
 public func numText(_ n: Double) -> String {
-    let r = roundTo(n, 10)
-    // JS String() switches to exponent notation below 1e-6 ("1e-7", "1.5e-7")
-    var s = jsNumberString(r)
-    if r != 0 && abs(r) < 1e-6 {
-        let e = "\(r)"   // Swift: "1e-07" / "1.5e-07"
-        if let k = e.firstIndex(of: "e") {
-            let exp = Int(e[e.index(after: k)...]) ?? 0
-            s = String(e[..<k]) + "e" + String(exp)
-        }
-    }
+    // the decimals of its shortest form, always written out (JS's String() gives "1e-7" there, which has none)
+    let s = jsNumberString(roundTo(n, 10))
     let d = s.split(separator: ".").count > 1 ? s.split(separator: ".")[1].count : 0
     return toFixed(n, max(2, min(d, 10)))
 }
