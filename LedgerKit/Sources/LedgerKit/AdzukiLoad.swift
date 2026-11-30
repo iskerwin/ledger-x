@@ -34,6 +34,7 @@ public final class LedgerSession: @unchecked Sendable {
     /// what the files read as at the last load, by repository path
     private var given: [String: String] = [:]
     private var repo: Repo?
+    private var kept = KeptEntries()
     /// the reader of the load running: the Db reads a file it hasn't read before through it
     private var reader: (String) throws -> String = { _ in throw Adzuki.SourceError.NotFound }
 
@@ -46,7 +47,7 @@ public final class LedgerSession: @unchecked Sendable {
     public init() {}
 
     /// Forget the kept ledger: the next load is a full one.
-    public func reset() { lock.withLock { db = nil; repo = nil; given = [:] } }
+    public func reset() { lock.withLock { db = nil; repo = nil; given = [:]; kept = KeptEntries() } }
 
     public func load(root: String = "main.bean", listFiles: () -> [String], readFile: @escaping (String) throws -> String) -> Ledger {
         lock.lock(); defer { lock.unlock() }
@@ -54,16 +55,19 @@ public final class LedgerSession: @unchecked Sendable {
         let paths = Set(listFiles())
         let t0 = ContinuousClock.now
         let db: Adzuki.LedgerDb, repo: Repo
-        if let d = self.db, let r = self.repo, !r.missed, root == self.root, paths == self.paths, pass(to: d, readFile) {
-            (db, repo) = (d, r)
+        var changed: Set<String> = []
+        if let d = self.db, let r = self.repo, !r.missed, root == self.root, paths == self.paths, let c = pass(to: d, readFile) {
+            (db, repo, changed) = (d, r, c)
         } else {
             (db, repo) = start(root: root, paths: paths)
         }
+        let before = Set(given.keys)
         let t1 = ContinuousClock.now
         let l = db.loadLedger()
         let t2 = ContinuousClock.now
         given = repo.texts.merging(given) { _, set in set }
-        var a = AdzukiAssembly(l, root: root, texts: given, listed: true)
+        // a file read for the first time is not among them: nothing is kept for it
+        var a = AdzukiAssembly(l, root: root, texts: given, listed: true, kept: kept, unchanged: before.subtracting(changed))
         let L = a.ledger()
         lastStages = Array(zip(a.stages.names, a.stages.seconds))
         let seconds = { (d: Duration) in Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
@@ -71,19 +75,20 @@ public final class LedgerSession: @unchecked Sendable {
         return L
     }
 
-    /// gives the Db each file that reads differently now; false when one can't be read any more
-    private func pass(to db: Adzuki.LedgerDb, _ read: (String) throws -> String) -> Bool {
+    /// gives the Db each file that reads differently now, and returns them; nil when one can't be read any more
+    private func pass(to db: Adzuki.LedgerDb, _ read: (String) throws -> String) -> Set<String>? {
+        var changed: Set<String> = []
         for (path, old) in given {
-            guard let text = try? read(path) else { return false }
-            if text != old { db.setFile(path: Repo.base + path, text: text); given[path] = text }
+            guard let text = try? read(path) else { return nil }
+            if text != old { db.setFile(path: Repo.base + path, text: text); given[path] = text; changed.insert(path) }
         }
-        return true
+        return changed
     }
 
     private func start(root: String, paths: Set<String>) -> (Adzuki.LedgerDb, Repo) {
         let r = Repo(paths: paths) { [unowned self] in try self.reader($0) }
         let d = Adzuki.LedgerDb(root: Repo.base + root, source: r)
-        (db, repo, self.root, self.paths, given) = (d, r, root, paths, [:])
+        (db, repo, self.root, self.paths, given, kept) = (d, r, root, paths, [:], KeptEntries())
         return (d, r)
     }
 }
@@ -125,6 +130,18 @@ private final class SourceBytes {
     }
 }
 
+/// Each file's entries as the last assembly converted them, in the order adzuki gave them: the directive, the entry
+/// made from it (never handed out: each load gets its own copy) and the lots its postings were booked against.
+/// An entry of a file whose text is as it was, from a directive equal to the one kept, is copied, not converted again.
+final class KeptEntries {
+    struct Item {
+        let directive: Adzuki.Directive
+        let entry: Entry
+        let lots: [Int: [(units: Double, cost: LotCost)]]
+    }
+    var byFile: [String: [Item]] = [:]
+}
+
 /// seconds spent in each stage of the last assembly, for measuring
 struct AssemblyStages {
     var names: [String] = [], seconds: [Double] = []
@@ -138,6 +155,9 @@ struct AssemblyStages {
 
 private struct AdzukiAssembly {
     var stages = AssemblyStages()
+    /// the last assembly's entries, and the files whose text has not changed since it
+    let kept: KeptEntries?
+    let unchanged: Set<String>
     let l: Adzuki.Ledger
     let root: String
     let sources: [String: SourceBytes]
@@ -154,8 +174,9 @@ private struct AdzukiAssembly {
         let p = repoPath(f); paths[f] = p; return p
     }
 
-    init(_ l: Adzuki.Ledger, root: String, texts: [String: String], listed: Bool) {
+    init(_ l: Adzuki.Ledger, root: String, texts: [String: String], listed: Bool, kept: KeptEntries? = nil, unchanged: Set<String> = []) {
         self.listed = listed
+        self.kept = kept; self.unchanged = unchanged
         self.l = l; self.root = root
         stages = AssemblyStages()
         sources = texts.mapValues(SourceBytes.init)
@@ -184,8 +205,10 @@ private struct AdzukiAssembly {
         var implicit: [String: [Entry]] = [:]   // by the transaction they come from
         // balance assertions that did not hold, by entry: a plugin's (check_closing) has no place to key them by
         var failed = Set<ObjectIdentifier>()
+        var nth: [String: Int] = [:]
+        var keep: [String: [KeptEntries.Item]] = [:]
         for d in l.directives {
-            guard let e = entry(d) else { continue }
+            guard let e = keptOrNew(d, &nth, &keep) else { continue }
             if case .balance(_, _, _, let diff) = d.kind, diff != nil { failed.insert(ObjectIdentifier(e)) }
             // implicit_prices: given its transaction's place and text
             if e.type == .price, e.meta["__implicit_prices__"] != nil {
@@ -201,6 +224,7 @@ private struct AdzukiAssembly {
                 e.synthetic = true; made.append(e)
             }
         }
+        if let kept { kept.byFile = keep }
         stages.mark("entries")
         for (t, k) in padding { if let pad = padAt[k] { t.file = pad.file; t.line = pad.line; t.startLine = pad.startLine; t.endLine = pad.endLine; t.src = pad.src } }
         let input = parsed.sorted { $0.1 < $1.1 }.map { $0.0 } + made
@@ -374,6 +398,27 @@ private struct AdzukiAssembly {
     }
 
     mutating func source(_ s: Adzuki.SourceRange) -> SourceBytes? { sources[path(s.file)] }
+
+    /// `d` as an entry: a copy of the one kept for it when its file is unchanged and the directive the same (the
+    /// `n`th of its file, as last time), otherwise converted, and kept for the next load
+    mutating func keptOrNew(_ d: Adzuki.Directive, _ nth: inout [String: Int], _ keep: inout [String: [KeptEntries.Item]]) -> Entry? {
+        guard let kept, let s = d.source else { return entry(d) }
+        let f = path(s.file)
+        let n = nth[f, default: 0]
+        nth[f] = n + 1
+        if unchanged.contains(f), let items = kept.byFile[f], n < items.count, items[n].directive == d {
+            let item = items[n]
+            keep[f, default: []].append(item)
+            let e = item.entry.copy()
+            for (i, parts) in item.lots { lots[ObjectIdentifier(e.postings[i])] = parts }
+            return e
+        }
+        guard let e = entry(d) else { return nil }
+        var held: [Int: [(units: Double, cost: LotCost)]] = [:]
+        for (i, p) in e.postings.enumerated() { if let parts = lots[ObjectIdentifier(p)] { held[i] = parts } }
+        keep[f, default: []].append(KeptEntries.Item(directive: d, entry: e.copy(), lots: held))
+        return e
+    }
 
     mutating func entry(_ d: Adzuki.Directive) -> Entry? {
         let type: EntryType
@@ -612,5 +657,34 @@ final class Repo: Adzuki.FileSource, @unchecked Sendable {
         }
         visit(t, as: top.hasSuffix("/") ? String(top.dropLast()) : top)
         return out
+    }
+}
+
+extension Entry {
+    /// a copy that shares nothing that can change: its postings, their costs and prices are copied too
+    func copy() -> Entry {
+        let e = Entry(type: type, date: date, file: file, line: line, startLine: startLine, endLine: endLine)
+        e.meta = meta; e.src = src; e.seq = seq; e.id = id
+        e.flag = flag; e.payee = payee; e.narration = narration; e.hasPayee = hasPayee; e.tags = tags; e.links = links
+        e.postings = postings.map { $0.copy() }
+        e.bad = bad; e.synthetic = synthetic
+        e.account = account; e.currencies = currencies; e.booking = booking; e.currency = currency; e.number = number
+        e.digits = digits; e.tolerance = tolerance; e.source = source; e.comment = comment; e.path = path; e.name = name
+        e.eventDescription = eventDescription; e.query = query; e.quote = quote; e.values = values
+        return e
+    }
+}
+
+extension Posting {
+    /// a copy with its own cost and price
+    func copy() -> Posting {
+        let p = shallowCopy()
+        p.cost = cost?.copy()
+        p.price = price.map { x in
+            let c = PriceSpec(number: x.number, currency: x.currency, total: x.total, raw: x.raw)
+            c.interpolated = x.interpolated
+            return c
+        }
+        return p
     }
 }

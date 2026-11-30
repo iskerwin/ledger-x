@@ -4,17 +4,19 @@ import XCTest
 
 /// The ledger kept loaded between saves: after each change, a load through the session must give what a full load
 /// of the same files gives (entries with their text and lines, postings as booked, errors, balance assertions,
-/// final balances and lots).
+/// final balances and lots); each entry compared field by field.
 final class LedgerSessionTests: XCTestCase {
     static func describe(_ L: Ledger) -> [String] {
-        func posting(_ p: Posting) -> String {
-            let units = p.units.map { String($0) } ?? "-"
-            let cost = p.cost.map { "\($0.perUnit ?? 0) \($0.total ?? 0) \($0.currency ?? "") \($0.date ?? "")" } ?? ""
-            return "\(p.account) \(units) \(p.currency ?? "") \(p.digits ?? -1) \(p.interpolated) \(cost) \(p.price?.number ?? 0) \(p.booked?.count ?? 0)"
-        }
+        // every stored field of each entry and its postings (Mirror), so a field the session forgets to carry shows
         var out: [String] = L.entries.map { (e: Entry) -> String in
-            let postings: [String] = e.postings.map(posting)
-            return "\(e.type) \(e.date) \(e.file):\(e.line) \(e.src) | " + postings.joined(separator: "; ")
+            var s = ""
+            dump(e, to: &s)
+            return s
+        }
+        out += L.txns.map { (e: Entry) -> String in
+            var s = ""
+            dump(e, to: &s)
+            return "txn " + s
         }
         out += L.errors.map { "error \($0.file ?? ""):\($0.line ?? 0) \($0.soft) \($0.msg)" }
         out += L.balanceResults.map { "balance \($0.entry.date) \($0.entry.account ?? "") \($0.ok) \($0.got)" }
@@ -76,6 +78,20 @@ final class LedgerSessionTests: XCTestCase {
         check("the booking method changed")
         files.removeValue(forKey: "journals/2027.bean")
         check("a file gone")
+    }
+
+    /// a kept entry is handed out as a copy: every stored field of it and of its postings is copied (a field added
+    /// to Entry or Posting and not to `copy()` fails here)
+    func testACopyHasEveryField() {
+        for name in ["docs", "errors", "full", "money", "plugins", "realistic"] {
+            let L = loadSet(name)
+            for e in L.entries + L.txns {
+                var a = "", b = ""
+                dump(e, to: &a); dump(e.copy(), to: &b)
+                XCTAssertEqual(a, b, "\(name) \(e.file):\(e.line)")
+                if a != b { return }
+            }
+        }
     }
 
     /// a file the session could not read (not downloaded yet) is read again once it can be
