@@ -152,11 +152,14 @@ private struct AdzukiAssembly {
 
     /// the repository's files were listed
     let listed: Bool
-    /// each of adzuki's file names as a repository path, worked out once
-    var paths: [String: String] = [:]
-    mutating func path(_ f: String) -> String {
-        if let p = paths[f] { return p }
-        let p = repoPath(f); paths[f] = p; return p
+    /// what the assembly needs of each of adzuki's file names, worked out once: one lookup per directive
+    struct FileInfo { let path: String; let order: Int; let bytes: SourceBytes? }
+    var infos: [String: FileInfo] = [:]
+    mutating func file(_ f: String) -> FileInfo {
+        if let i = infos[f] { return i }
+        let p = repoPath(f)
+        let i = FileInfo(path: p, order: fileOrder[p] ?? 0, bytes: sources[p])
+        infos[f] = i; return i
     }
 
     init(_ l: Adzuki.Ledger, root: String, texts: [String: String], listed: Bool) {
@@ -177,13 +180,14 @@ private struct AdzukiAssembly {
         if let b = L.options["operating_currency"]?.first, let bb = b { L.base = bb }
 
         // the transaction a pad makes has the pad's text
-        func key(_ s: Adzuki.SourceRange) -> String { "\(s.file)|\(s.start)" }
-        let pads = Set(l.directives.compactMap { d -> String? in
+        struct Spot: Hashable { let file: String, start: UInt32 }
+        func key(_ s: Adzuki.SourceRange) -> Spot { Spot(file: s.file, start: s.start) }
+        let pads = Set(l.directives.compactMap { d -> Spot? in
             if case .pad = d.kind, let s = d.source { return key(s) }
             return nil
         })
-        var padAt: [String: Entry] = [:]
-        var padding: [(Entry, String)] = []
+        var padAt: [Spot: Entry] = [:]
+        var padding: [(Entry, Spot)] = []
         var parsed: [(Entry, Int)] = []   // with the order it was read in
         var made: [Entry] = []            // a plugin's: after everything read
         var implicit: [String: [Entry]] = [:]   // by the transaction they come from
@@ -197,11 +201,11 @@ private struct AdzukiAssembly {
                 e.synthetic = true; e.src = ""; implicit["\(e.file)|\(e.line)", default: []].append(e)
             } else if let s = d.source {
                 if case .pad = d.kind { padAt[key(s)] = e }
-                if case .transaction = d.kind, pads.contains(key(s)) {
+                if !pads.isEmpty, case .transaction = d.kind, pads.contains(key(s)) {
                     e.synthetic = true; e.meta = Meta()
                     padding.append((e, key(s))); continue
                 }
-                parsed.append((e, (fileOrder[path(s.file)] ?? 0) << 32 | Int(s.start)))
+                parsed.append((e, file(s.file).order << 32 | Int(s.start)))
             } else {
                 e.synthetic = true; made.append(e)
             }
@@ -254,22 +258,34 @@ private struct AdzukiAssembly {
         // running balances and lots, in the order LedgerKit books: each day's balances before its transactions
         var bal: [String: [String: Double]] = [:]
         var inv: [String: [Lot]] = [:]
+        // the accounts each asserted one sums: found again only once another account has been booked
+        var under: [String: [String]] = [:], underOf = 0
         func subtotal(_ acct: String, _ c: String) -> Double {
+            if underOf != bal.count { under = [:]; underOf = bal.count }
+            let names: [String]
+            if let n = under[acct] { names = n } else {
+                let prefix = acct + ":"
+                names = bal.keys.filter { $0 == acct || $0.hasPrefix(prefix) }
+                under[acct] = names
+            }
             var s = 0.0
-            let prefix = acct + ":"
-            for (a, cs) in bal where a == acct || a.hasPrefix(prefix) { if let v = cs[c] { s += v } }
+            for a in names { if let v = bal[a]?[c] { s += v } }
             return s
         }
-        // each day's balances first, as typeOrder; otherwise in the order they are in
-        let steps: [(Entry, Int)] = L.txns.map { ($0, 0) } + L.balances.map { ($0, 1) }
-        let events: [(Entry, Int)] = steps.enumerated().sorted { (a: (offset: Int, element: (Entry, Int)), b: (offset: Int, element: (Entry, Int))) -> Bool in
-            let x = a.element.0, y = b.element.0
-            if x.date != y.date { return x.date < y.date }
-            if a.element.1 != b.element.1 { return a.element.1 > b.element.1 }
-            return a.offset < b.offset
-        }.map { $0.element }
-        for (e, kind) in events {
-            if kind == 1 {
+        // each day's balances first, as typeOrder; otherwise in the order they are in. Both lists are in date order
+        // (taken from L.entries in its order, the pads' transactions sorted in by date), so they are merged.
+        var events: [(Entry, Bool)] = []
+        events.reserveCapacity(L.txns.count + L.balances.count)
+        var ti = 0, bi = 0
+        while ti < L.txns.count || bi < L.balances.count {
+            if bi < L.balances.count && (ti == L.txns.count || L.balances[bi].date <= L.txns[ti].date) {
+                events.append((L.balances[bi], true)); bi += 1
+            } else {
+                events.append((L.txns[ti], false)); ti += 1
+            }
+        }
+        for (e, isBalance) in events {
+            if isBalance {
                 let acct = e.account ?? "", ccy = e.currency ?? ""
                 let got = subtotal(acct, ccy)
                 let ok = !failed.contains(ObjectIdentifier(e))
@@ -378,8 +394,6 @@ private struct AdzukiAssembly {
         return (out, automatic)
     }
 
-    mutating func source(_ s: Adzuki.SourceRange) -> SourceBytes? { sources[path(s.file)] }
-
     mutating func entry(_ d: Adzuki.Directive) -> Entry? {
         let type: EntryType
         switch d.kind {
@@ -398,9 +412,12 @@ private struct AdzukiAssembly {
         }
         let e: Entry
         var text = ""
+        var bytes: SourceBytes?
         if let s = d.source {
-            e = Entry(type: type, date: d.date, file: path(s.file), line: Int(s.firstLine), startLine: Int(s.firstLine) - 1, endLine: Int(s.lastLine) - 1)
-            text = source(s)?.slice(Int(s.start), Int(s.end)) ?? ""
+            let f = file(s.file)
+            bytes = f.bytes
+            e = Entry(type: type, date: d.date, file: f.path, line: Int(s.firstLine), startLine: Int(s.firstLine) - 1, endLine: Int(s.lastLine) - 1)
+            text = bytes?.slice(Int(s.start), Int(s.end)) ?? ""
             e.src = text
         } else if case .document = d.kind {
             e = Entry(type: type, date: d.date, file: root, line: 0, startLine: -1, endLine: -1)
@@ -423,8 +440,6 @@ private struct AdzukiAssembly {
         case let .transaction(flag, payee, narration, tags, links, postings):
             e.flag = flag; e.payee = payee ?? ""; e.hasPayee = payee != nil; e.narration = narration
             e.tags = Self.written(tags, "#", text); e.links = Self.written(links, "^", text)
-            var bytes: SourceBytes?
-            if let s = d.source { bytes = source(s) }
             e.postings = self.postings(postings, bytes)
         case let .event(kind, description): e.name = kind; e.eventDescription = description
         case let .query(name, queryString): e.name = name; e.query = queryString
