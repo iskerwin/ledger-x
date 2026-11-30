@@ -1,0 +1,80 @@
+import Foundation
+import XCTest
+@testable import LedgerKit
+
+/// The ledger kept loaded between saves: after each change, a load through the session must give what a full load
+/// of the same files gives (entries with their text and lines, postings as booked, errors, balance assertions,
+/// final balances and lots).
+final class LedgerSessionTests: XCTestCase {
+    static func describe(_ L: Ledger) -> [String] {
+        var out = L.entries.map { e in
+            "\(e.type) \(e.date) \(e.file):\(e.line) \(e.src) | " + e.postings.map { p in
+                "\(p.account) \(p.units.map(String.init) ?? "-") \(p.currency ?? "") \(p.digits ?? -1) \(p.interpolated) "
+                    + "\(p.cost.map { "\($0.perUnit ?? 0) \($0.total ?? 0) \($0.currency ?? "") \($0.date ?? "")" } ?? "") \(p.price?.number ?? 0) \(p.booked?.count ?? 0)"
+            }.joined(separator: "; ")
+        }
+        out += L.errors.map { "error \($0.file ?? ""):\($0.line ?? 0) \($0.soft) \($0.msg)" }
+        out += L.balanceResults.map { "balance \($0.entry.date) \($0.entry.account ?? "") \($0.ok) \($0.got)" }
+        out += L.final.sorted { $0.key < $1.key }.map { a, cs in "final \(a) " + cs.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: " ") }
+        out += L.inventory.sorted { $0.key < $1.key }.map { a, lots in "lots \(a) " + lots.map { "\($0.units) \($0.currency) \($0.cost?.number ?? 0)" }.joined(separator: " ") }
+        return out
+    }
+
+    func testEachLoadIsAFullLoad() throws {
+        let dir = fixtureURL("realistic")
+        var files: [String: String] = [:]
+        for f in folderFiles(dir) { files[f] = try String(contentsOf: dir.appendingPathComponent(f), encoding: .utf8) }
+        let session = LedgerSession()
+        func check(_ what: String, line: UInt = #line) {
+            let snapshot = files
+            let kept = session.load(listFiles: { Array(snapshot.keys) }) { p in
+                guard let t = snapshot[p] else { throw CocoaError(.fileNoSuchFile) }
+                return t
+            }
+            let full = loadLedgerAdzuki(listFiles: { Array(snapshot.keys) }) { p in
+                guard let t = snapshot[p] else { throw CocoaError(.fileNoSuchFile) }
+                return t
+            }
+            let a = Self.describe(kept), b = Self.describe(full)
+            XCTAssertEqual(a.count, b.count, what, line: line)
+            for (x, y) in zip(a, b) where x != y { XCTFail("\(what): \(x) ≠ \(y)", line: line); break }
+        }
+        let j = "journals/2026.bean"
+        check("first load")
+        check("nothing changed")
+        let last = files[j]!.range(of: "45.50 CNY\n  Assets:EWallet:Alipay                              -45.50 CNY", options: .backwards)!
+        files[j]!.replaceSubrange(last, with: "46.50 CNY\n  Assets:EWallet:Alipay                              -46.50 CNY")
+        check("an amount changed")
+        files[j]! += "\n2026-10-09 * \"Shop\" \"unbalanced\"\n  Expenses:Shopping:Household  1.00 CNY\n  Assets:EWallet:Alipay  -2.00 CNY\n"
+        check("an unbalanced entry added")
+        files["journals/2024.bean"] = "2024-01-15 * \"Early\" \"rebooks from here\"\n  Expenses:Shopping:Household  3.00 CNY\n  Assets:EWallet:Alipay\n\n" + files["journals/2024.bean"]!
+        check("an early entry inserted")
+        files[j]! += "2026-10-10 * \"Shop\" \"unclosed\n  Expenses:Shopping:Household  1.00 CNY\n  Assets:EWallet:Alipay\n"
+        check("a quote left open")
+        files[j] = String(files[j]!.dropLast(94))
+        check("the quote's entry removed")
+        files["journals/2027.bean"] = "2027-01-01 * \"New\" \"year\"\n  Expenses:Shopping:Household  2.00 CNY\n  Assets:EWallet:Alipay\n"
+        files["main.bean"]! += "include \"journals/2027.bean\"\n"
+        check("a new file and its include")
+        files["main.bean"] = files["main.bean"]!.replacingOccurrences(of: "option \"booking_method\" \"FIFO\"", with: "option \"booking_method\" \"LIFO\"")
+        check("the booking method changed")
+        files.removeValue(forKey: "journals/2027.bean")
+        check("a file gone")
+    }
+
+    /// a file the session could not read (not downloaded yet) is read again once it can be
+    func testAFileThatCouldNotBeReadIsReadAgain() {
+        var ready = false
+        let files = ["main.bean": "include \"a.bean\"\n2026-01-01 open Assets:Cash\n", "a.bean": "2026-01-01 open Assets:Bank\n"]
+        let session = LedgerSession()
+        func load() -> Ledger {
+            session.load(listFiles: { Array(files.keys) }) { p in
+                if p == "a.bean" && !ready { throw CocoaError(.fileReadNoPermission) }
+                return files[p]!
+            }
+        }
+        XCTAssertNil(load().accounts["Assets:Bank"])
+        ready = true
+        XCTAssertNotNil(load().accounts["Assets:Bank"])
+    }
+}
