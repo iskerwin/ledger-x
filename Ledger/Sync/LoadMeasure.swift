@@ -1,10 +1,10 @@
-// The measuring preview only (not merged): how long the everyday load takes on this phone's ledger, now that
-// adzuki reads, books and checks it and LedgerKit's Ledger is built from the result.
+// The measuring preview only (not merged): how long loading takes on this phone's ledger, in memory: a full load,
+// and the reload after one amount changes, each split by stage. Nothing is written to the ledger or the queue.
 import Foundation
 import LedgerKit
 
 extension Store {
-    /// `Store.loadWith` on the ledger as it is on this phone (the downloaded files and the queue), timed
+    /// on the ledger as it is on this phone (the downloaded files and the queue)
     func measureLoad() async -> String {
         guard let tree else { return "没有下载好的账本" }
         let files = tree.files, main = self.main, ops = pending
@@ -16,29 +16,67 @@ enum LoadMeasure {
     static let runs = 5
 
     static func run(files: [String: String], main: String, ops: [Op]) -> String {
-        // first run, from the cache, as the app loads after opening
-        let (cold, L) = timed { Store.loadWith(files: files, main: main, ops: ops) }
-        // then from memory: the same texts, read once
-        let paths = Set(files.keys).union(ops.filter { $0.kind == .insert || $0.kind == .write }.map(\.path))
+        let paths = Array(Set(files.keys).union(ops.filter { $0.kind == .insert || $0.kind == .write }.map(\.path)))
         var texts: [String: String] = [:]
         for p in paths {
-            if let sha = files[p], let t = BlobCache.get(sha) { texts[p] = (try? applyOps(t, path: p, ops: ops)) ?? t }
-            else if files[p] == nil { texts[p] = (try? applyOps("", path: p, ops: ops)) ?? "" }
+            let base = files[p].flatMap { BlobCache.get($0) } ?? ""
+            texts[p] = (try? applyOps(base, path: p, ops: ops)) ?? base
         }
-        let memory = (0..<runs).map { _ in
-            timed {
-                loadLedger(root: main, listFiles: { Array(paths) }) { p in
-                    guard let t = texts[p] else { throw CocoaError(.fileNoSuchFile) }
-                    return t
+        let fixed = texts
+        let read = { (p: String) throws -> String in
+            guard let t = fixed[p] else { throw CocoaError(.fileNoSuchFile) }
+            return t
+        }
+
+        // full loads, as every save did before
+        var full: [(Double, (Double, Double, Double))] = []
+        var L: Ledger?
+        for _ in 0..<runs {
+            let s = LedgerSession()
+            let (t, l) = timed { s.load(root: main, listFiles: { paths }, readFile: read) }
+            full.append((t, s.lastTimes)); L = l
+        }
+        guard let L else { return "" }
+
+        // the reload after the latest transaction's first amount changes, in memory
+        let latest = L.txns.last { !$0.synthetic && !$0.src.isEmpty && $0.postings.first.map { !$0.interpolated && $0.units != nil } == true }
+        var edits: [(Double, (Double, Double, Double))] = []
+        if let t = latest, var text = texts[t.file], let r = text.range(of: t.src) {
+            let session = LedgerSession()
+            _ = session.load(root: main, listFiles: { paths }, readFile: read)
+            let lines = t.src.components(separatedBy: "\n")
+            for i in 0..<runs {
+                // one digit of the first amount, a different one each time
+                guard lines.count > 1, let d = lines[1].firstIndex(where: \.isNumber) else { break }
+                var line = lines[1]
+                line.replaceSubrange(d...d, with: String((i % 9) + 1))
+                let src = ([lines[0], line] + lines.dropFirst(2)).joined(separator: "\n")
+                var changed = fixed
+                text = fixed[t.file]!
+                text.replaceSubrange(r, with: src)
+                changed[t.file] = text
+                let snapshot = changed
+                let (s, _) = timed {
+                    session.load(root: main, listFiles: { paths }) { p in
+                        guard let t = snapshot[p] else { throw CocoaError(.fileNoSuchFile) }
+                        return t
+                    }
                 }
-            }.0
+                edits.append((s, session.lastTimes))
+            }
         }
-        func ms(_ s: Double) -> String { String(format: "%.0f ms", s * 1000) }
+
+        func ms(_ s: Double) -> String { String(format: "%.0f", s * 1000) }
+        func line(_ name: String, _ xs: [(Double, (Double, Double, Double))]) -> String {
+            guard !xs.isEmpty else { return "\(name)：没有可改的交易" }
+            let m = xs.sorted { $0.0 < $1.0 }[xs.count / 2]
+            return "\(name) 中位 \(ms(m.0)) ms（读文件 \(ms(m.1.0)) + adzuki \(ms(m.1.1)) + 整理 \(ms(m.1.2))）"
+        }
         let hard = L.errors.filter { !$0.soft }.count
         return """
         \(L.files.count) 个文件，\(L.entries.count) 条，\(hard) 个错误
-        从缓存 \(ms(cold))
-        内存 首次 \(ms(memory[0]))，中位 \(ms(memory.sorted()[runs / 2]))
+        \(line("完整读账", full))
+        \(line("改一个金额后", edits))
         """
     }
 
