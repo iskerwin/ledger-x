@@ -296,34 +296,35 @@ private struct AdzukiAssembly {
             for p in e.postings {
                 guard let u = p.units, let c = p.currency else { continue }
                 bal[p.account, default: [:]][c, default: 0] += u
-                // taken out and put back, so the array is changed in place rather than copied for each posting
-                var held = inv.removeValue(forKey: p.account) ?? []
-                func same(_ x: Lot, _ lc: LotCost?) -> Bool { x.currency == c && x.cost == lc }
-                if let parts = lots[ObjectIdentifier(p)] {
-                    let reducing = method(p.account) != "NONE" && held.contains { $0.currency == c && $0.cost != nil && sign($0.units) == -sign(u) }
-                    var booked: [Booked] = []
-                    for part in parts {
-                        if let hit = held.first(where: { same($0, part.cost) }) {
-                            hit.units += part.units
-                            if reducing { booked.append(Booked(lot: hit, take: abs(part.units))) }
-                        } else {
-                            held.append(Lot(units: part.units, currency: c, cost: part.cost))
+                // the account's lots, changed in place with one lookup rather than copied for each posting
+                func put(_ held: inout [Lot]) {
+                    func same(_ x: Lot, _ lc: LotCost?) -> Bool { x.currency == c && x.cost == lc }
+                    if let parts = lots[ObjectIdentifier(p)] {
+                        let reducing = method(p.account) != "NONE" && held.contains { $0.currency == c && $0.cost != nil && sign($0.units) == -sign(u) }
+                        var booked: [Booked] = []
+                        for part in parts {
+                            if let hit = held.first(where: { same($0, part.cost) }) {
+                                hit.units += part.units
+                                if reducing { booked.append(Booked(lot: hit, take: abs(part.units))) }
+                            } else {
+                                held.append(Lot(units: part.units, currency: c, cost: part.cost))
+                            }
                         }
-                    }
-                    if reducing {
-                        p.booked = booked
-                        held.removeAll { abs($0.units) < 1e-9 }
+                        if reducing {
+                            p.booked = booked
+                            held.removeAll { abs($0.units) < 1e-9 }
+                        } else {
+                            p.augment = true
+                            // a lot bought with no number in its braces: its cost was worked out
+                            if let c = p.cost, c.perUnit == nil, c.total == nil, c.currency != nil { c.interpolated = true }
+                        }
+                    } else if let hit = held.first(where: { same($0, nil) }) {
+                        hit.units += u
                     } else {
-                        p.augment = true
-                        // a lot bought with no number in its braces: its cost was worked out
-                        if let c = p.cost, c.perUnit == nil, c.total == nil, c.currency != nil { c.interpolated = true }
+                        held.append(Lot(units: u, currency: c, cost: nil))
                     }
-                } else if let hit = held.first(where: { same($0, nil) }) {
-                    hit.units += u
-                } else {
-                    held.append(Lot(units: u, currency: c, cost: nil))
                 }
-                inv[p.account] = held
+                put(&inv[p.account, default: []])
             }
         }
         L.final = bal
