@@ -379,6 +379,10 @@ struct AdvancedPage: View {
 
 /// 关于: the version, and what the ledger stays
 struct AboutPage: View {
+    @Environment(Store.self) private var store
+    @State private var timing: String?
+    @State private var measuring = false
+
     var body: some View {
         Form {
             Section {
@@ -396,6 +400,14 @@ struct AboutPage: View {
             Section {
                 Text(LS("账本始终为标准 Beancount 文本文件：本应用写入的内容在电脑上 git pull 后即可查看，并可继续使用 Fava、bean-check 等工具处理。"))
                     .font(.subheadline).foregroundStyle(.secondary)
+            }
+            // the measuring preview only: the everyday load on this phone's ledger, timed
+            Section {
+                Button {
+                    Task { measuring = true; timing = await store.measureLoad(); measuring = false }
+                } label: { Text(verbatim: measuring ? "正在测量…" : "测量读账") }
+                .disabled(measuring)
+                if let timing { Text(verbatim: timing).font(.footnote.monospaced()).textSelection(.enabled) }
             }
         }
         .navigationTitle(LS("关于 Ledger X"))
