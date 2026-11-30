@@ -40,6 +40,8 @@ public final class LedgerSession: @unchecked Sendable {
     /// the last load's time in seconds: reading the files to find the changed ones, adzuki (its reload and the
     /// packed result read into Swift), and building LedgerKit's `Ledger` from it
     public private(set) var lastTimes: (read: Double, adzuki: Double, assembly: Double) = (0, 0, 0)
+    /// the assembly's stages in the last load, in seconds
+    public private(set) var lastStages: [(String, Double)] = []
 
     public init() {}
 
@@ -63,6 +65,7 @@ public final class LedgerSession: @unchecked Sendable {
         given = repo.texts.merging(given) { _, set in set }
         var a = AdzukiAssembly(l, root: root, texts: given, listed: true)
         let L = a.ledger()
+        lastStages = Array(zip(a.stages.names, a.stages.seconds))
         let seconds = { (d: Duration) in Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
         lastTimes = (seconds(t1 - t0), seconds(t2 - t1), seconds(ContinuousClock.now - t2))
         return L
@@ -122,7 +125,19 @@ private final class SourceBytes {
     }
 }
 
+/// seconds spent in each stage of the last assembly, for measuring
+struct AssemblyStages {
+    var names: [String] = [], seconds: [Double] = []
+    private var last = ContinuousClock.now
+    mutating func mark(_ name: String) {
+        let now = ContinuousClock.now, d = now - last
+        names.append(name); seconds.append(Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18)
+        last = now
+    }
+}
+
 private struct AdzukiAssembly {
+    var stages = AssemblyStages()
     let l: Adzuki.Ledger
     let root: String
     let sources: [String: SourceBytes]
@@ -142,7 +157,9 @@ private struct AdzukiAssembly {
     init(_ l: Adzuki.Ledger, root: String, texts: [String: String], listed: Bool) {
         self.listed = listed
         self.l = l; self.root = root
+        stages = AssemblyStages()
         sources = texts.mapValues(SourceBytes.init)
+        stages.mark("bytes")
         var order: [String: Int] = [:]
         for (i, f) in l.files.enumerated() { order[repoPath(f)] = i }
         fileOrder = order
@@ -184,6 +201,7 @@ private struct AdzukiAssembly {
                 e.synthetic = true; made.append(e)
             }
         }
+        stages.mark("entries")
         for (t, k) in padding { if let pad = padAt[k] { t.file = pad.file; t.line = pad.line; t.startLine = pad.startLine; t.endLine = pad.endLine; t.src = pad.src } }
         let input = parsed.sorted { $0.1 < $1.1 }.map { $0.0 } + made
         for (i, e) in input.enumerated() { e.seq = i }
@@ -226,6 +244,7 @@ private struct AdzukiAssembly {
         }
         for (i, t) in L.txns.enumerated() { t.id = i }
         for t in L.txns { for p in t.postings where L.accounts[p.account] == nil { L.accounts[p.account] = Account(name: p.account, implicit: true) } }
+        stages.mark("order")
 
         // running balances and lots, in the order LedgerKit books: each day's balances before its transactions
         var bal: [String: [String: Double]] = [:]
@@ -288,6 +307,7 @@ private struct AdzukiAssembly {
         }
         L.final = bal
         L.inventory = inv
+        stages.mark("book")
 
         // errors where they are, linked to the entry that starts on that line
         struct Place: Hashable { let file: String, line: Int }
@@ -301,7 +321,9 @@ private struct AdzukiAssembly {
             let entry = file.flatMap { f in line.flatMap { at[Place(file: f, line: $0)] } }
             return words.error(message: x.message, file: file, line: line, entry: entry)
         }
+        stages.mark("errors")
         buildRates(L)
+        stages.mark("rates")
         return L
     }
 
