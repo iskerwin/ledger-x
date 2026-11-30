@@ -155,6 +155,8 @@ enum Prefs {
 
     /// the entry form lives in its own object so typing only redraws the 记一笔 page
     let drafts = DraftModel()
+    /// the ledger adzuki keeps loaded for the everyday rebuild, so a save re-reads only the files it changed
+    nonisolated let session = LedgerSession()
     @ObservationIgnored var draftWorkspace = DraftWorkspace()
     @ObservationIgnored var draftPersistenceTask: Task<Void, Never>?
     @ObservationIgnored var navigationContexts: [String: [String: NavigationPath]] = [:]
@@ -887,9 +889,9 @@ enum Prefs {
         guard gen == rebuildGen else { return }
         repoConfig = config
         let main = self.main
-        let receivable = self.receivable
+        let receivable = self.receivable, session = self.session
         let result: (Ledger, Derived, [SavedQuery])? = await Task.detached(priority: .userInitiated) {
-            let L = Store.loadWith(files: files, main: main, ops: ops, written: written)
+            let L = Store.loadWith(files: files, main: main, ops: ops, written: written, session: session)
             if L.txns.isEmpty && L.files.isEmpty { return nil }
             return (L, Derived(L, receivable: receivable), Store.ledgerQueries(L, files: files, ops: ops))
         }.value
@@ -949,10 +951,11 @@ enum Prefs {
     }
 
     /// `written`: attachments already in the repository that `files` doesn't have yet (`writtenPaths`)
-    nonisolated static func loadWith(files: [String: String], main: String, ops: [Op], written: Set<String> = []) -> Ledger {
+    /// `session`: kept loaded between calls (the everyday rebuild); without it, a full load
+    nonisolated static func loadWith(files: [String: String], main: String, ops: [Op], written: Set<String> = [], session: LedgerSession? = nil) -> Ledger {
         // every file in the repository, new ones from the queue too, for include "…/*.bean" and documents
         let all = { Array(Set(files.keys).union(ops.filter { $0.kind == .insert || $0.kind == .write }.map { $0.path }).union(written)) }
-        return loadLedger(root: main, listFiles: all) { path in
+        let read = { (path: String) throws -> String in
             var text = ""
             if let sha = files[path] {
                 guard let t = BlobCache.get(sha) else { throw GitHubError(status: 0, message: LS("离线状态：%@ 尚未下载", path)) }
@@ -960,6 +963,8 @@ enum Prefs {
             } else if path == main { throw GitHubError(status: 404, message: LS("仓库中未找到 %@", main)) }
             return try applyOps(text, path: path, ops: ops)
         }
+        if let session { return session.load(root: main, listFiles: all, readFile: read) }
+        return loadLedger(root: main, listFiles: all, readFile: read)
     }
 
     // MARK: - pre-commit check

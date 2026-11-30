@@ -23,6 +23,68 @@ public func loadLedgerAdzuki(root: String = "main.bean", listFiles: (() -> [Stri
     return a.ledger()
 }
 
+/// The ledger kept loaded by adzuki between loads (`Adzuki.LedgerDb`): a load passes each file it read last time
+/// whose text has changed, and adzuki re-reads only those and re-books from the first entry that differs. Each load
+/// gives what `loadLedgerAdzuki` gives for the same files. For one state of the ledger at a time (the files with the
+/// queue applied): a load with other files or another root starts again from a full load.
+public final class LedgerSession: @unchecked Sendable {
+    private let lock = NSLock()
+    private var db: Adzuki.LedgerDb?
+    private var root = "", paths: Set<String> = []
+    /// what the files read as at the last load, by repository path
+    private var given: [String: String] = [:]
+    private var repo: Repo?
+    /// the reader of the load running: the Db reads a file it hasn't read before through it
+    private var reader: (String) throws -> String = { _ in throw Adzuki.SourceError.NotFound }
+
+    /// the last load's time in seconds: reading the files to find the changed ones, adzuki (its reload and the
+    /// packed result read into Swift), and building LedgerKit's `Ledger` from it
+    public private(set) var lastTimes: (read: Double, adzuki: Double, assembly: Double) = (0, 0, 0)
+
+    public init() {}
+
+    /// Forget the kept ledger: the next load is a full one.
+    public func reset() { lock.withLock { db = nil; repo = nil; given = [:] } }
+
+    public func load(root: String = "main.bean", listFiles: () -> [String], readFile: @escaping (String) throws -> String) -> Ledger {
+        lock.lock(); defer { lock.unlock() }
+        reader = readFile
+        let paths = Set(listFiles())
+        let t0 = ContinuousClock.now
+        let db: Adzuki.LedgerDb, repo: Repo
+        if let d = self.db, let r = self.repo, !r.missed, root == self.root, paths == self.paths, pass(to: d, readFile) {
+            (db, repo) = (d, r)
+        } else {
+            (db, repo) = start(root: root, paths: paths)
+        }
+        let t1 = ContinuousClock.now
+        let l = db.loadLedger()
+        let t2 = ContinuousClock.now
+        given = repo.texts.merging(given) { _, set in set }
+        var a = AdzukiAssembly(l, root: root, texts: given, listed: true)
+        let L = a.ledger()
+        let seconds = { (d: Duration) in Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
+        lastTimes = (seconds(t1 - t0), seconds(t2 - t1), seconds(ContinuousClock.now - t2))
+        return L
+    }
+
+    /// gives the Db each file that reads differently now; false when one can't be read any more
+    private func pass(to db: Adzuki.LedgerDb, _ read: (String) throws -> String) -> Bool {
+        for (path, old) in given {
+            guard let text = try? read(path) else { return false }
+            if text != old { db.setFile(path: Repo.base + path, text: text); given[path] = text }
+        }
+        return true
+    }
+
+    private func start(root: String, paths: Set<String>) -> (Adzuki.LedgerDb, Repo) {
+        let r = Repo(paths: paths) { [unowned self] in try self.reader($0) }
+        let d = Adzuki.LedgerDb(root: Repo.base + root, source: r)
+        (db, repo, self.root, self.paths, given) = (d, r, root, paths, [:])
+        return (d, r)
+    }
+}
+
 /// a repository path from one of adzuki's ("/ledger/a.bean" → "a.bean")
 func repoPath(_ p: String) -> String { p.hasPrefix(Repo.base) ? String(p.dropFirst(Repo.base.count)) : p }
 
@@ -460,6 +522,9 @@ final class Repo: Adzuki.FileSource, @unchecked Sendable {
         readText = read
     }
 
+    /// a file listed could not be read (not downloaded yet, say): a ledger kept loaded must read it again
+    private(set) var missed = false
+
     /// the texts read so far, by repository path
     var texts: [String: String] { lock.lock(); defer { lock.unlock() }; return kept }
 
@@ -480,7 +545,10 @@ final class Repo: Adzuki.FileSource, @unchecked Sendable {
         guard let p = inside(path), paths?.contains(p) ?? true else { throw Adzuki.SourceError.NotFound }
         if let t = texts[p] { return t }
         let text: String
-        do { text = try readText(p) } catch { throw Adzuki.SourceError.Other(message: error.localizedDescription) }
+        do { text = try readText(p) } catch {
+            lock.withLock { missed = true }
+            throw Adzuki.SourceError.Other(message: error.localizedDescription)
+        }
         lock.lock(); kept[p] = text; lock.unlock()
         return text
     }
