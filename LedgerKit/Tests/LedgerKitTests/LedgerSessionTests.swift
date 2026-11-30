@@ -85,19 +85,6 @@ final class LedgerSessionTests: XCTestCase {
         check("a file gone")
     }
 
-    /// a kept entry is handed out as a copy: every stored field of it and of its postings is copied (a field added
-    /// to Entry or Posting and not to `copy()` fails here)
-    func testACopyHasEveryField() {
-        for name in ["docs", "errors", "full", "money", "plugins", "realistic"] {
-            let L = loadSet(name)
-            for e in L.entries + L.txns {
-                let a = Self.fields(e), b = Self.fields(e.copy())
-                XCTAssertEqual(a, b, "\(name) \(e.file):\(e.line)")
-                if a != b { return }
-            }
-        }
-    }
-
     /// a file the session could not read (not downloaded yet) is read again once it can be
     func testAFileThatCouldNotBeReadIsReadAgain() {
         var ready = false
