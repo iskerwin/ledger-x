@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "demoCommit": "4ffdc0337165ea61f031a3a720d9d05edb85f44a",
   "fixtureSHA256": {
-    "LedgerKit/Tests/LedgerKitTests/Fixtures/cases.json": "e9f8810e4c6b110e5e5946097d2a4312c31f24999ff2d53db4e0b7fe0bff6e12",
+    "LedgerKit/Tests/LedgerKitTests/Fixtures/cases.json": "1e6c8320ff2ad8700aad3cccf45223951f277dd1a38e2a6e9d5425f1ba8328bc",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/docs/main.bean": "68fa0338f3b57b8a4082ddda8b6f0a065d26706c4bab743049ad36c08986f0d7",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/docs/statements/Assets/Bank/2024-01-01.pdf": "aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/docs/statements/Assets/Bank/Gone/2024-03-31.pdf": "aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d",

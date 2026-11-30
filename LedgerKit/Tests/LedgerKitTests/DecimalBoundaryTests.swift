@@ -39,10 +39,10 @@ final class DecimalBoundaryTests: XCTestCase {
         XCTAssertLessThan(workedOut, checked / 100)
     }
 
-    /// the boundary's limits: up to 15 significant digits and 10 decimals, from 0.000001 up, come back exactly, as
-    /// written (below 0.000001 `numText` takes JS's exponent form for 2 decimals and writes 0.00)
+    /// the boundary's limits: up to 15 significant digits and 10 decimals come back exactly, as written, the smallest
+    /// too (`numText` once wrote anything under 0.000001 as 0.00)
     func testTheLimitsComeBack() {
-        for n in ["999999999999.999", "-0.000001", "0.0000012345", "123456789.012345", "-0.687279", "1234567.89", "0.6872790"] {
+        for n in ["999999999999.999", "-0.0000000001", "0.00000015", "0.0000012345", "123456789.012345", "-0.687279", "1234567.89", "0.6872790"] {
             XCTAssertEqual(toFixed(Double(n)!, Self.places(n)), n)
             XCTAssertEqual(Decimal(string: numText(Double(n)!)), Decimal(string: n))
         }
