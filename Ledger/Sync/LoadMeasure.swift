@@ -41,6 +41,7 @@ enum LoadMeasure {
         // the reload after the latest transaction's first amount changes, in memory
         let latest = L.txns.last { !$0.synthetic && !$0.src.isEmpty && $0.postings.first.map { !$0.interpolated && $0.units != nil } == true }
         var edits: [(Double, (Double, Double, Double))] = []
+        var stages: [[(String, Double)]] = []
         if let t = latest, var text = texts[t.file], let r = text.range(of: t.src) {
             let session = LedgerSession()
             _ = session.load(root: main, listFiles: { paths }, readFile: read)
@@ -63,6 +64,7 @@ enum LoadMeasure {
                     }
                 }
                 edits.append((s, session.lastTimes))
+                stages.append(session.lastStages)
             }
         }
 
@@ -73,10 +75,16 @@ enum LoadMeasure {
             return "\(name) 中位 \(ms(m.0)) ms（读文件 \(ms(m.1.0)) + adzuki \(ms(m.1.1)) + 整理 \(ms(m.1.2))）"
         }
         let hard = L.errors.filter { !$0.soft }.count
+        // each stage's median over the runs
+        let split = (stages.first ?? []).indices.map { i -> String in
+            let xs = stages.map { $0[i].1 }.sorted()
+            return "\(stages[0][i].0) \(ms(xs[xs.count / 2]))"
+        }.joined(separator: " · ")
         return """
         \(L.files.count) 个文件，\(L.entries.count) 条，\(hard) 个错误
         \(line("完整读账", full))
         \(line("改一个金额后", edits))
+        整理：\(split)
         """
     }
 
