@@ -7,23 +7,38 @@ import XCTest
 /// final balances and lots).
 final class LedgerSessionTests: XCTestCase {
     static func describe(_ L: Ledger) -> [String] {
-        var out = L.entries.map { e in
-            "\(e.type) \(e.date) \(e.file):\(e.line) \(e.src) | " + e.postings.map { p in
-                "\(p.account) \(p.units.map(String.init) ?? "-") \(p.currency ?? "") \(p.digits ?? -1) \(p.interpolated) "
-                    + "\(p.cost.map { "\($0.perUnit ?? 0) \($0.total ?? 0) \($0.currency ?? "") \($0.date ?? "")" } ?? "") \(p.price?.number ?? 0) \(p.booked?.count ?? 0)"
-            }.joined(separator: "; ")
+        func posting(_ p: Posting) -> String {
+            let units = p.units.map { String($0) } ?? "-"
+            let cost = p.cost.map { "\($0.perUnit ?? 0) \($0.total ?? 0) \($0.currency ?? "") \($0.date ?? "")" } ?? ""
+            return "\(p.account) \(units) \(p.currency ?? "") \(p.digits ?? -1) \(p.interpolated) \(cost) \(p.price?.number ?? 0) \(p.booked?.count ?? 0)"
+        }
+        var out: [String] = L.entries.map { (e: Entry) -> String in
+            let postings: [String] = e.postings.map(posting)
+            return "\(e.type) \(e.date) \(e.file):\(e.line) \(e.src) | " + postings.joined(separator: "; ")
         }
         out += L.errors.map { "error \($0.file ?? ""):\($0.line ?? 0) \($0.soft) \($0.msg)" }
         out += L.balanceResults.map { "balance \($0.entry.date) \($0.entry.account ?? "") \($0.ok) \($0.got)" }
-        out += L.final.sorted { $0.key < $1.key }.map { a, cs in "final \(a) " + cs.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: " ") }
-        out += L.inventory.sorted { $0.key < $1.key }.map { a, lots in "lots \(a) " + lots.map { "\($0.units) \($0.currency) \($0.cost?.number ?? 0)" }.joined(separator: " ") }
+        for (a, cs) in L.final.sorted(by: { $0.key < $1.key }) {
+            let units: [String] = cs.sorted(by: { $0.key < $1.key }).map { "\($0.key) \($0.value)" }
+            out.append("final \(a) " + units.joined(separator: " "))
+        }
+        for (a, lots) in L.inventory.sorted(by: { $0.key < $1.key }) {
+            let held: [String] = lots.map { "\($0.units) \($0.currency) \($0.cost?.number ?? 0)" }
+            out.append("lots \(a) " + held.joined(separator: " "))
+        }
         return out
     }
 
     func testEachLoadIsAFullLoad() throws {
         let dir = fixtureURL("realistic")
         var files: [String: String] = [:]
-        for f in folderFiles(dir) { files[f] = try String(contentsOf: dir.appendingPathComponent(f), encoding: .utf8) }
+        // folderFiles lists the folders too
+        for f in folderFiles(dir) {
+            var isDir: ObjCBool = false
+            let url = dir.appendingPathComponent(f)
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else { continue }
+            files[f] = try String(contentsOf: url, encoding: .utf8)
+        }
         let session = LedgerSession()
         func check(_ what: String, line: UInt = #line) {
             let snapshot = files
