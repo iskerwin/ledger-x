@@ -44,7 +44,7 @@ enum LoadMeasure {
         let latest = L.txns.last { !$0.synthetic && !$0.src.isEmpty && $0.postings.first.map { !$0.interpolated && $0.units != nil } == true }
         var edits: Times = [], middle: Times = [], end: Times = []
         var stages: [[(String, Double)]] = []
-        var probes: [(packed: Double, decoded: Double)] = []
+        var probes: [(delta: Double, whole: Double)] = []
         if let t = latest, let base = fixed[t.file], let r = base.range(of: t.src) {
             let session = LedgerSession()
             _ = session.load(root: main, listFiles: { paths }, readFile: read)
@@ -107,7 +107,7 @@ enum LoadMeasure {
         \(line("中间插入一笔后", middle))
         \(line("末尾加一笔后", end))
         整理：\(split)
-        adzuki：没改动时 打包 \(ms(med(probes.map(\.packed)))) · 打包并读入 Swift \(ms(med(probes.map(\.decoded))))
+        adzuki 没改动时：只送改动 \(ms(med(probes.map(\.delta)))) · 整个送 \(ms(med(probes.map(\.whole))))
         """
     }
 

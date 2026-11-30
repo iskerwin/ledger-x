@@ -76,14 +76,14 @@ public final class LedgerSession: @unchecked Sendable {
         return L
     }
 
-    /// The measuring preview only: the kept Db loaded again with nothing changed, as packed bytes (the engine at
-    /// rest, converting and packing) and then as a `Ledger` read into Swift (the same, and decoding), in seconds.
-    public func probe() -> (packed: Double, decoded: Double) {
+    /// The measuring preview only: the kept Db loaded again with nothing changed, read into Swift as the change
+    /// from the last load (as a load does now) and whole (as it did before), in seconds.
+    public func probe() -> (delta: Double, whole: Double) {
         lock.lock(); defer { lock.unlock() }
         guard let db else { return (0, 0) }
         let seconds = { (d: Duration) in Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
         let a = ContinuousClock.now
-        _ = db.loadPacked()
+        held = db.loadLedger(since: held)
         let b = ContinuousClock.now
         _ = db.loadLedger()
         return (seconds(b - a), seconds(ContinuousClock.now - b))
