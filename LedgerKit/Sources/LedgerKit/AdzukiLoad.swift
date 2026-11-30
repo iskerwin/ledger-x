@@ -147,6 +147,10 @@ private final class SourceBytes {
 struct AssemblyStages {
     var names: [String] = [], seconds: [Double] = []
     private var last = ContinuousClock.now
+    /// time added up inside a stage, shown after it
+    mutating func add(_ name: String, _ d: Duration) {
+        names.append(name); seconds.append(Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18)
+    }
     mutating func mark(_ name: String) {
         let now = ContinuousClock.now, d = now - last
         names.append(name); seconds.append(Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18)
@@ -168,6 +172,8 @@ private struct AdzukiAssembly {
     /// what the assembly needs of each of adzuki's file names, worked out once: one lookup per directive
     struct FileInfo { let path: String; let order: Int; let bytes: SourceBytes? }
     var infos: [String: FileInfo] = [:]
+    // measuring: time inside the entries and book stages
+    var inPostings = Duration.zero, inText = Duration.zero
     mutating func file(_ f: String) -> FileInfo {
         if let i = infos[f] { return i }
         let p = repoPath(f)
@@ -224,6 +230,8 @@ private struct AdzukiAssembly {
             }
         }
         stages.mark("entries")
+        stages.add("·postings", inPostings)
+        stages.add("·text", inText)
         for (t, k) in padding { if let pad = padAt[k] { t.file = pad.file; t.line = pad.line; t.startLine = pad.startLine; t.endLine = pad.endLine; t.src = pad.src } }
         let input = parsed.sorted { $0.1 < $1.1 }.map { $0.0 } + made
         for (i, e) in input.enumerated() { e.seq = i }
@@ -273,7 +281,10 @@ private struct AdzukiAssembly {
         var inv: [String: [Lot]] = [:]
         // the accounts each asserted one sums: found again only once another account has been booked
         var under: [String: [String]] = [:], underOf = 0
+        var inSubtotal = Duration.zero
         func subtotal(_ acct: String, _ c: String) -> Double {
+            let t0 = ContinuousClock.now
+            defer { inSubtotal += ContinuousClock.now - t0 }
             if underOf != bal.count { under = [:]; underOf = bal.count }
             let names: [String]
             if let n = under[acct] { names = n } else {
@@ -297,6 +308,7 @@ private struct AdzukiAssembly {
                 events.append((L.txns[ti], false)); ti += 1
             }
         }
+        stages.mark("events")
         for (e, isBalance) in events {
             if isBalance {
                 let acct = e.account ?? "", ccy = e.currency ?? ""
@@ -342,6 +354,7 @@ private struct AdzukiAssembly {
         L.final = bal
         L.inventory = inv
         stages.mark("book")
+        stages.add("·subtotal", inSubtotal)
 
         // errors where they are, linked to the entry that starts on that line
         struct Place: Hashable { let file: String, line: Int }
@@ -430,7 +443,9 @@ private struct AdzukiAssembly {
             let f = file(s.file)
             bytes = f.bytes
             e = Entry(type: type, date: d.date, file: f.path, line: Int(s.firstLine), startLine: Int(s.firstLine) - 1, endLine: Int(s.lastLine) - 1)
+            let t0 = ContinuousClock.now
             text = bytes?.slice(Int(s.start), Int(s.end)) ?? ""
+            inText += ContinuousClock.now - t0
             e.src = text
         } else if case .document = d.kind {
             e = Entry(type: type, date: d.date, file: root, line: 0, startLine: -1, endLine: -1)
@@ -453,7 +468,9 @@ private struct AdzukiAssembly {
         case let .transaction(flag, payee, narration, tags, links, postings):
             e.flag = flag; e.payee = payee ?? ""; e.hasPayee = payee != nil; e.narration = narration
             e.tags = Self.written(tags, "#", text); e.links = Self.written(links, "^", text)
+            let t0 = ContinuousClock.now
             e.postings = self.postings(postings, bytes)
+            inPostings += ContinuousClock.now - t0
         case let .event(kind, description): e.name = kind; e.eventDescription = description
         case let .query(name, queryString): e.name = name; e.query = queryString
         case let .note(account, comment, _, _): e.account = account; e.comment = comment
