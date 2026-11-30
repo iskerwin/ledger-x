@@ -60,6 +60,7 @@ final class LedgerSessionTests: XCTestCase {
         let last = files[j]!.range(of: "45.50 CNY\n  Assets:EWallet:Alipay                              -45.50 CNY", options: .backwards)!
         files[j]!.replaceSubrange(last, with: "46.50 CNY\n  Assets:EWallet:Alipay                              -46.50 CNY")
         check("an amount changed")
+        print("assembly after an amount changed: " + session.lastStages.map { "\($0.0) \(String(format: "%.1f", $0.1 * 1000)) ms" }.joined(separator: ", "))
         files[j]! += "\n2026-10-09 * \"Shop\" \"unbalanced\"\n  Expenses:Shopping:Household  1.00 CNY\n  Assets:EWallet:Alipay  -2.00 CNY\n"
         check("an unbalanced entry added")
         files["journals/2024.bean"] = "2024-01-15 * \"Early\" \"rebooks from here\"\n  Expenses:Shopping:Household  3.00 CNY\n  Assets:EWallet:Alipay\n\n" + files["journals/2024.bean"]!
