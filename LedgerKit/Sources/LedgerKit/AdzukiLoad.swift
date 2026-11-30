@@ -24,7 +24,8 @@ public func loadLedgerAdzuki(root: String = "main.bean", listFiles: (() -> [Stri
 }
 
 /// The ledger kept loaded by adzuki between loads (`Adzuki.LedgerDb`): a load passes each file it read last time
-/// whose text has changed, and adzuki re-reads only those and re-books from the first entry that differs. Each load
+/// whose text has changed, and adzuki re-reads only those and re-books from the first entry that differs, and sends
+/// only the entries that differ from its last load (`loadLedger(since:)`). Each load
 /// gives what `loadLedgerAdzuki` gives for the same files. For one state of the ledger at a time (the files with the
 /// queue applied): a load with other files or another root starts again from a full load.
 public final class LedgerSession: @unchecked Sendable {
@@ -34,6 +35,8 @@ public final class LedgerSession: @unchecked Sendable {
     /// what the files read as at the last load, by repository path
     private var given: [String: String] = [:]
     private var repo: Repo?
+    /// adzuki's last load, which the next is sent as the change from
+    private var held: (generation: UInt64, ledger: Adzuki.Ledger)?
     /// the reader of the load running: the Db reads a file it hasn't read before through it
     private var reader: (String) throws -> String = { _ in throw Adzuki.SourceError.NotFound }
 
@@ -46,7 +49,7 @@ public final class LedgerSession: @unchecked Sendable {
     public init() {}
 
     /// Forget the kept ledger: the next load is a full one.
-    public func reset() { lock.withLock { db = nil; repo = nil; given = [:] } }
+    public func reset() { lock.withLock { db = nil; repo = nil; given = [:]; held = nil } }
 
     public func load(root: String = "main.bean", listFiles: () -> [String], readFile: @escaping (String) throws -> String) -> Ledger {
         lock.lock(); defer { lock.unlock() }
@@ -60,7 +63,9 @@ public final class LedgerSession: @unchecked Sendable {
             (db, repo) = start(root: root, paths: paths)
         }
         let t1 = ContinuousClock.now
-        let l = db.loadLedger()
+        let next = db.loadLedger(since: held)
+        held = next
+        let l = next.ledger
         let t2 = ContinuousClock.now
         given = repo.texts.merging(given) { _, set in set }
         var a = AdzukiAssembly(l, root: root, texts: given, listed: true)
@@ -96,7 +101,7 @@ public final class LedgerSession: @unchecked Sendable {
     private func start(root: String, paths: Set<String>) -> (Adzuki.LedgerDb, Repo) {
         let r = Repo(paths: paths) { [unowned self] in try self.reader($0) }
         let d = Adzuki.LedgerDb(root: Repo.base + root, source: r)
-        (db, repo, self.root, self.paths, given) = (d, r, root, paths, [:])
+        (db, repo, self.root, self.paths, given, held) = (d, r, root, paths, [:], nil)
         return (d, r)
     }
 }
