@@ -399,14 +399,16 @@ private struct AdzukiAssembly {
 
     mutating func source(_ s: Adzuki.SourceRange) -> SourceBytes? { sources[path(s.file)] }
 
-    /// `d` as an entry: a copy of the one kept for it when its file is unchanged and the directive the same (the
-    /// `n`th of its file, as last time), otherwise converted, and kept for the next load
+    /// `d` as an entry: a copy of the one kept for it when the directive is the same (the `n`th of its file, as last
+    /// time) and so is its text (the whole file unchanged, or in a changed file the entry's own text), otherwise
+    /// converted, and kept for the next load. What the conversion reads is the directive and its text only.
     mutating func keptOrNew(_ d: Adzuki.Directive, _ nth: inout [String: Int], _ keep: inout [String: [KeptEntries.Item]]) -> Entry? {
         guard let kept, let s = d.source else { return entry(d) }
         let f = path(s.file)
         let n = nth[f, default: 0]
         nth[f] = n + 1
-        if unchanged.contains(f), let items = kept.byFile[f], n < items.count, items[n].directive == d {
+        if let items = kept.byFile[f], n < items.count, items[n].directive == d,
+           unchanged.contains(f) || source(s)?.slice(Int(s.start), Int(s.end)) == items[n].entry.src {
             let item = items[n]
             keep[f, default: []].append(item)
             let e = item.entry.copy()
