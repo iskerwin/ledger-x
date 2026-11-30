@@ -13,7 +13,7 @@
     "LedgerKit/Tests/LedgerKitTests/Fixtures/docs/statements/Assets/Bank/Main/notes.txt": "aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/docs/statements/Expenses/Travel/2024-01-15-hotel.jpg": "aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/errors/main.bean": "7af3ec883e2bbf3cea37bd21b59eac1f14f5c77fc0610cdd402af5205c50e563",
-    "LedgerKit/Tests/LedgerKitTests/Fixtures/expected.json": "38bcee9861adf2293ca24541d877e226ce72eec874b3611d507fccad4d084b4e",
+    "LedgerKit/Tests/LedgerKitTests/Fixtures/expected.json": "dfd89bf34b3826b5ff22df6f2f0a3be943a71cd0ca78cb370a0be6ebe60d2994",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/full/main.bean": "9dfa0bb6adca8e385092db76662ec97c006789f2e4eec645cf4132e8c3d3d49d",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/import/alipay.csv": "d4383ae7edf93110dbaedccda0c512d57485560766eb3ecd5b27040fcad5d18d",
     "LedgerKit/Tests/LedgerKitTests/Fixtures/import/budget.bean": "0951fff4c8ee5f316b9bc11464116ebd0ef1d29331e47b9e8586c429db7d31e6",

@@ -6,12 +6,14 @@ import Adzuki
 /// adzuki gives numbers as decimal strings; LedgerKit keeps the nearest `Double` and the number of decimals it was
 /// written with (`digits`), writes a number back into a ledger with `numText` and shows it with `toFixed` at those
 /// digits. This checks both trips on every number adzuki reads, books or works out for the fixture ledgers: units,
-/// costs, prices, balances and their tolerances, price directives and metadata.
+/// costs, prices, balances and their tolerances, price directives and metadata. A number of more than 15 significant
+/// digits is one adzuki worked out (a per-unit cost or price from a total, to 28 digits): LedgerKit writes back the
+/// posting's own text for those, so it only has to be the nearest `Double`.
 final class DecimalBoundaryTests: XCTestCase {
     static let ledgers = ["docs", "errors", "full", "money", "plugins", "realistic"]
 
     func testEveryNumberSurvivesTheTripThroughDouble() throws {
-        var checked = 0
+        var checked = 0, workedOut = 0
         for name in Self.ledgers {
             let dir = fixtureURL(name)
             let files = folderFiles(dir)
@@ -21,6 +23,11 @@ final class DecimalBoundaryTests: XCTestCase {
             for n in Self.numbers(l) {
                 let exact = try XCTUnwrap(Decimal(string: n), "\(name): \(n)")
                 let d = try XCTUnwrap(Double(n), "\(name): \(n)")
+                if Self.significant(n) > 15 {
+                    XCTAssertEqual(d, (exact as NSDecimalNumber).doubleValue, accuracy: abs(d) * 1e-15, "\(name): \(n)")
+                    workedOut += 1
+                    continue
+                }
                 let written = numText(d), shown = toFixed(d, Self.places(n))
                 XCTAssertEqual(Decimal(string: written), exact, "\(name): \(n) is written back as \(written)")
                 XCTAssertEqual(Decimal(string: shown), exact, "\(name): \(n) is shown as \(shown)")
@@ -29,6 +36,7 @@ final class DecimalBoundaryTests: XCTestCase {
         }
         // the fixtures hold thousands of numbers; an empty walk would pass vacuously
         XCTAssertGreaterThan(checked, 1000)
+        XCTAssertLessThan(workedOut, checked / 100)
     }
 
     /// the boundary's limits: up to 15 significant digits and 10 decimals come back exactly, as written
@@ -37,6 +45,11 @@ final class DecimalBoundaryTests: XCTestCase {
             XCTAssertEqual(toFixed(Double(n)!, Self.places(n)), n)
             XCTAssertEqual(Decimal(string: numText(Double(n)!)), Decimal(string: n))
         }
+    }
+
+    static func significant(_ n: String) -> Int {
+        let digits = n.filter(\.isNumber).drop { $0 == "0" }
+        return n.contains(".") ? digits.count : digits.reversed().drop { $0 == "0" }.count
     }
 
     static func places(_ n: String) -> Int {

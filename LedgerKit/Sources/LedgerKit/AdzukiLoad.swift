@@ -103,8 +103,11 @@ private struct AdzukiAssembly {
         var parsed: [(Entry, Int)] = []   // with the order it was read in
         var made: [Entry] = []            // a plugin's: after everything read
         var implicit: [String: [Entry]] = [:]   // by the transaction they come from
+        // balance assertions that did not hold, by entry: a plugin's (check_closing) has no place to key them by
+        var failed = Set<ObjectIdentifier>()
         for d in l.directives {
             guard let e = entry(d) else { continue }
+            if case .balance(_, _, _, let diff) = d.kind, diff != nil { failed.insert(ObjectIdentifier(e)) }
             // implicit_prices: given its transaction's place and text
             if e.type == .price, e.meta["__implicit_prices__"] != nil {
                 e.synthetic = true; e.src = ""; implicit["\(e.file)|\(e.line)", default: []].append(e)
@@ -163,10 +166,6 @@ private struct AdzukiAssembly {
         for t in L.txns { for p in t.postings where L.accounts[p.account] == nil { L.accounts[p.account] = Account(name: p.account, implicit: true) } }
 
         // running balances and lots, in the order LedgerKit books: each day's balances before its transactions
-        let failed: Set<String> = Set(l.directives.compactMap { d in
-            if case .balance(_, _, _, let diff) = d.kind, diff != nil, let s = d.source { return "\(repoPath(s.file))|\(s.firstLine)" }
-            return nil
-        })
         var bal: [String: [String: Double]] = [:]
         var inv: [String: [Lot]] = [:]
         func subtotal(_ acct: String, _ c: String) -> Double {
@@ -187,7 +186,7 @@ private struct AdzukiAssembly {
             if kind == 1 {
                 let acct = e.account ?? "", ccy = e.currency ?? ""
                 let got = subtotal(acct, ccy)
-                let ok = !failed.contains("\(e.file)|\(e.line)")
+                let ok = !failed.contains(ObjectIdentifier(e))
                 L.balanceResults.append(BalanceResult(entry: e, got: got, ok: ok, diff: got - e.number))
                 continue
             }

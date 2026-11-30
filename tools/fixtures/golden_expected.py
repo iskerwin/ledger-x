@@ -8,7 +8,7 @@ For each set (full, errors, realistic): the transactions in LedgerKit's order (d
 GoldenTests' rows, the balance assertions, the final units of each account and its lots. A posting's row is
 [account, units, currency, interpolated (no units written), cost number, price number per unit]; a reduction that
 Beancount splits over several lots is one row, at their average cost, as LedgerKit holds it. Numbers are rounded to 6
-places as `r6` does. The fields the app derives (errors in its words, classify, complex, templates and so on) are not
+places as `r6` does. `final` and `inventory` are LedgerKit's sums of the booked postings (AdzukiLoad.swift). The fields the app derives (errors in its words, classify, complex, templates and so on) are not
 Beancount's and are left alone.
 """
 import json
@@ -20,7 +20,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from beancount import loader
-from beancount.core import data, realization
+from beancount.core import data
 from beancount.ops.balance import BalanceError
 
 SETS = ["full", "errors", "realistic"]
@@ -99,19 +99,25 @@ def rows(set_dir):
             ok = 0 if (e.date, e.account, e.amount.currency) in failed else 1
             balances.append([str(e.date), e.account, ok, r6(got)])
 
-    real = realization.realize(entries)
+    # as LedgerKit holds them (AdzukiLoad.swift): Beancount's booked postings summed per account and currency, a
+    # currency kept when it comes to zero; lots in the order first held, a lot with a cost gone once it is emptied
     final, inventory = {}, {}
-    for ra in realization.iter_children(real):
-        if not ra.balance.is_empty() or ra.txn_postings:
-            units = defaultdict(Decimal)
-            for pos in ra.balance:
-                units[pos.units.currency] += pos.units.number
-            if any(isinstance(tp, data.TxnPosting) for tp in ra.txn_postings):
-                final[ra.account] = {c: r6(n) for c, n in units.items()}
-                inventory[ra.account] = [
-                    [r6(pos.units.number), pos.units.currency, r6(pos.cost.number) if pos.cost else None,
-                     pos.cost.currency if pos.cost else None, str(pos.cost.date) if pos.cost and pos.cost.date else None,
-                     pos.cost.label if pos.cost else None] for pos in ra.balance]
+    for t in txns:
+        for p in t.postings:
+            units = final.setdefault(p.account, {})
+            units[p.units.currency] = units.get(p.units.currency, Decimal(0)) + p.units.number
+            cost = (p.cost.number, p.cost.currency, p.cost.date, p.cost.label) if p.cost else None
+            held = inventory.setdefault(p.account, [])
+            hit = next((l for l in held if l[0] == p.units.currency and l[2] == cost), None)
+            if hit:
+                hit[1] += p.units.number
+            else:
+                held.append([p.units.currency, p.units.number, cost])
+            held[:] = [l for l in held if l[2] is None or abs(l[1]) >= Decimal("1e-9")]
+    final = {a: {c: r6(n) for c, n in cs.items()} for a, cs in final.items()}
+    inventory = {a: [[r6(n), c, r6(k[0]) if k else None, k[1] if k else None,
+                      str(k[2]) if k and k[2] else None, k[3] if k else None] for c, n, k in held]
+                 for a, held in inventory.items()}
     return {"txns": out_txns, "balanceResults": balances, "final": final, "inventory": inventory}, errors
 
 
