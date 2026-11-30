@@ -6,17 +6,22 @@ import XCTest
 /// of the same files gives (entries with their text and lines, postings as booked, errors, balance assertions,
 /// final balances and lots); each entry compared field by field.
 final class LedgerSessionTests: XCTestCase {
+    /// every stored field, nested, as text; a dictionary's entries sorted (`dump` shows them in whatever order that
+    /// instance holds them, which differs between equal dictionaries)
+    static func fields(_ x: Any) -> String {
+        let m = Mirror(reflecting: x)
+        if m.children.isEmpty { return String(describing: x) }
+        let parts = m.children.map { c in "\(c.label ?? "")=\(fields(c.value))" }
+        return "{" + (m.displayStyle == .dictionary || m.displayStyle == .set ? parts.sorted() : parts).joined(separator: ",") + "}"
+    }
+
     static func describe(_ L: Ledger) -> [String] {
         // every stored field of each entry and its postings (Mirror), so a field the session forgets to carry shows
         var out: [String] = L.entries.map { (e: Entry) -> String in
-            var s = ""
-            dump(e, to: &s)
-            return s
+            Self.fields(e)
         }
         out += L.txns.map { (e: Entry) -> String in
-            var s = ""
-            dump(e, to: &s)
-            return "txn " + s
+            "txn " + Self.fields(e)
         }
         out += L.errors.map { "error \($0.file ?? ""):\($0.line ?? 0) \($0.soft) \($0.msg)" }
         out += L.balanceResults.map { "balance \($0.entry.date) \($0.entry.account ?? "") \($0.ok) \($0.got)" }
@@ -86,8 +91,7 @@ final class LedgerSessionTests: XCTestCase {
         for name in ["docs", "errors", "full", "money", "plugins", "realistic"] {
             let L = loadSet(name)
             for e in L.entries + L.txns {
-                var a = "", b = ""
-                dump(e, to: &a); dump(e.copy(), to: &b)
+                let a = Self.fields(e), b = Self.fields(e.copy())
                 XCTAssertEqual(a, b, "\(name) \(e.file):\(e.line)")
                 if a != b { return }
             }
