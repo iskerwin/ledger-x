@@ -71,6 +71,19 @@ public final class LedgerSession: @unchecked Sendable {
         return L
     }
 
+    /// The measuring preview only: the kept Db loaded again with nothing changed, as packed bytes (the engine at
+    /// rest, converting and packing) and then as a `Ledger` read into Swift (the same, and decoding), in seconds.
+    public func probe() -> (packed: Double, decoded: Double) {
+        lock.lock(); defer { lock.unlock() }
+        guard let db else { return (0, 0) }
+        let seconds = { (d: Duration) in Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
+        let a = ContinuousClock.now
+        _ = db.loadPacked()
+        let b = ContinuousClock.now
+        _ = db.loadLedger()
+        return (seconds(b - a), seconds(ContinuousClock.now - b))
+    }
+
     /// gives the Db each file that reads differently now; false when one can't be read any more
     private func pass(to db: Adzuki.LedgerDb, _ read: (String) throws -> String) -> Bool {
         for (path, old) in given {
