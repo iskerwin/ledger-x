@@ -5,7 +5,7 @@ import XCTest
 /// (includes, the app's words for errors). What a ledger comes to is checked against Beancount in GoldenTests.
 final class AdzukiLoadTests: XCTestCase {
     func testLinked() {
-        XCTAssertEqual(adzukiVersion(), "0.5.0-m2")
+        XCTAssertEqual(adzukiVersion(), "0.6.0-m2")
     }
 
     /// as `loadSet`: no file list, so includes are read by name
