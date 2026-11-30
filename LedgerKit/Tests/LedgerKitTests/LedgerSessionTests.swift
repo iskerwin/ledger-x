@@ -32,7 +32,13 @@ final class LedgerSessionTests: XCTestCase {
     func testEachLoadIsAFullLoad() throws {
         let dir = fixtureURL("realistic")
         var files: [String: String] = [:]
-        for f in folderFiles(dir) { files[f] = try String(contentsOf: dir.appendingPathComponent(f), encoding: .utf8) }
+        // folderFiles lists the folders too
+        for f in folderFiles(dir) {
+            var isDir: ObjCBool = false
+            let url = dir.appendingPathComponent(f)
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else { continue }
+            files[f] = try String(contentsOf: url, encoding: .utf8)
+        }
         let session = LedgerSession()
         func check(_ what: String, line: UInt = #line) {
             let snapshot = files
