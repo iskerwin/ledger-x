@@ -219,7 +219,7 @@ extension Store {
                 show(LS("正在上传附件…"))
                 job.uploadStarted = true
                 try saveAttachmentJob(job)
-                try await destination.writeData(job.path, data: job.data, message: LS("附件：%@", job.path))
+                try await writeData(job.path, data: job.data, message: LS("附件：%@", job.path), to: destination)
                 guard cfg.id == ledgerID else { throw CancellationError() }
                 // Record a completed write even when cancellation arrived during the request.
                 job.uploaded = true

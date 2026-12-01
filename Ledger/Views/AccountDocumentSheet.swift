@@ -16,7 +16,7 @@ extension Store {
             ops[i].text = ops[i].text?.replacingOccurrences(of: quoted(path), with: quoted(relativeDocumentPath(path, from: ops[i].path)))
         }
         guard let checked = await review(ops), cfg.id == ledgerID else { return false }
-        try await destination.writeData(path, data: data, message: LS("附件：%@", fileName))
+        try await writeData(path, data: data, message: LS("附件：%@", fileName), to: destination)
         guard cfg.id == ledgerID else { return false }
         return await commit(checked, word: LS("已添加票据"), checked: true)
     }

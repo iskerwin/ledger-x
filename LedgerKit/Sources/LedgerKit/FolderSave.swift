@@ -313,7 +313,8 @@ func folderSave(_ ops: [Op], before ledger: Ledger, main: String, folder: URL, b
             let before = exists(path) ? try coordinatedRead(folder.appendingPathComponent(path)) : nil
             files.append((path, before, try applyOps(before ?? "", path: path, ops: ops, strict: true)))
         }
-        let after = readFolderLedger(root: main, folder: folder, written: Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0.after) }))
+        let after = readFolderLedger(root: main, folder: folder, written: Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0.after) }),
+                                     blobs: blobs.map(\.path))
         return .success(FolderSave(issues: reviewChange(before: ledger, after: after.ledger), main: main, files: files, blobs: blobs, after: after))
     } catch {
         return .failure(FolderSaveError(message: error.localizedDescription))

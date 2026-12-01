@@ -530,6 +530,15 @@ final class FolderSaveTests: XCTestCase {
         guard case .failure = prepareBalance(1000) else { return XCTFail("the day's own entry should count") }
     }
 
+    /// the ledger checked before saving counts the attachments the save writes as in the folder already
+    func testTheCheckedLedgerHasTheAttachmentsBeingWritten() throws {
+        try write("main.bean", "option \"documents\" \"docs\"\n" + opens)
+        let before = try XCTUnwrap(loadLedger(folder: folder))
+        let path = "docs/Assets/Bank/2026-10-31.statement.pdf"
+        let save = try folderSave([], before: before, main: "main.bean", folder: folder, blobs: [(path, Data("%PDF".utf8))]).get()
+        XCTAssertEqual(try XCTUnwrap(save.after).ledger.documents.compactMap(\.path), [path])
+    }
+
     func testACurrencyCheckCommodityAsksForIsDeclared() throws {
         try write("main.bean", "plugin \"beancount.plugins.check_commodity\"\n\n" + opens)
         // the error holds its entry weakly: the ledger stays while it's read

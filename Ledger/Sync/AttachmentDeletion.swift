@@ -181,7 +181,7 @@ extension Store {
                 showFailure(LS("本机副本已不存在，无法恢复 %@", (item.path as NSString).lastPathComponent))
                 return false
             }
-            do { try await backend.writeData(item.path, data: data, message: LS("恢复附件：%@", item.path)) } catch {
+            do { try await writeData(item.path, data: data, message: LS("恢复附件：%@", item.path), to: backend) } catch {
                 Haptics.error()
                 showFailure(failure.replacingOccurrences(of: "%@", with: error.localizedDescription))
                 return false
