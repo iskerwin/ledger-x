@@ -20,6 +20,16 @@
       "versions": [
         {
           "version": "1.0.18",
+          "buildVersion": "79",
+          "date": "2026-12-01T17:09:25Z",
+          "localizedDescription": "# Ledger X 1.0.18 开发版\n\n版本 1.0.18 · 构建 79 · main 76da047 。\n\n## 修复\n\n- 账本主文件用通配符读入一个文件夹（如 `include \"journals/*.bean\"`）时，新的一年记第一笔账不再给主文件多加一行 `include \"journals/2027.bean\"`：那一行会让 Beancount 把同一个文件读两次，bean-check 报 Duplicate filename parsed。按仓库结构整理条目时也一样。\n- 备注、说明、付款方、事件等文字里的反斜杠 `\\` 不再丢失：以前原样写入账本，Beancount 读的时候会把它去掉（`C:\\files` 读成 `C:files`）。现在写成 `\\\\`，账本里手写的 `\\n`、`\\t` 等也按 Beancount 的读法显示。\n- 常用交易置顶了几项时，按置顶的先后排列；以前账本设置每保存一次（任何一端改了共用设置），置顶的几项就变成按字母排。\n- 记一笔用另一种币种付款（如账单 CNY、从 HKD 账户扣款）保存后，接着记的下一笔仍是这一笔的账单币种，不再变成付款账户的币种；转账仍跟随转出账户。手机和 Mac 一样。\n- 「币种、汇率与手续费」里填实际扣款（换算金额 / 实际到账）时，算出的是汇率，账单金额保持不变；以前打开后先改金额，会把账单金额改掉、汇率反而算不出来。手机和 Mac 一样。\n- 先选了分类（或填收付款方时自动带出分类）再打开「可报销」，这个看不见的分类不再写进垫付的支出类型（`category:`）；关掉「可报销」，原来选的分类回来。编辑已有垫付时原有的支出类型照旧保留。手机、Mac 的完整表单和快速记账都一样。\n- 新建或重命名账户、记一笔里直接输入新账户、预算和工资条目里的账户，不再接受 Beancount 不认的账户名（如 `Assets:钱包`，大类之后要以大写字母或数字开头），以前能保存、之后 bean-check 报错；批次方法不再提供 AVERAGE（Beancount 3 不能按它卖出），已设为 AVERAGE 的账户仍显示原来的值。\n\n## 改进\n\n- Mac 版记一笔的支出、收入分类按窗口宽度排满两行，用过的在前、没用过的补在后面，不再最多 7 个、窗口宽时第二行空着；「全部」顶部的常用分类与卡片上显示的一致。\n- 手机记一笔选中带子类的大类后，子类那一行去掉右侧的「餐饮 › 午餐」说明，子类占满整行，能多露出几个。",
+          "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa",
+          "size": 12605094,
+          "minOSVersion": "17.0",
+          "sha256": "3aad5633857bd1e45a594f4d5b9064215338c9785e0c1c2f69ad25713204e6a4"
+        },
+        {
+          "version": "1.0.18",
           "buildVersion": "78.11",
           "date": "2026-12-01T15:29:46Z",
           "localizedDescription": "# Ledger X 1.0.18 预览\n\n版本 1.0.18 · 构建 78.11 · fix/fx-reimb-entry 563d7ab 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
@@ -27,16 +37,6 @@
           "size": 12605097,
           "minOSVersion": "17.0",
           "sha256": "c52d4461f12007faa80da26a079a0484fb23e93ae9447c0120768e8e3acf6cdf"
-        },
-        {
-          "version": "1.0.18",
-          "buildVersion": "78",
-          "date": "2026-11-29T09:07:17Z",
-          "localizedDescription": "# Ledger X 1.0.18 开发版\n\n版本 1.0.18 · 构建 78 · main fdedb10 。\n\n## 本次更新\n\n- 本次没有新增用户可见的功能或修复记录，为重新构建或发布流程维护。",
-          "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa",
-          "size": 11330691,
-          "minOSVersion": "17.0",
-          "sha256": "49455964ed0f1f789b673d0c63e24f0e343be7a426e1fd48555b2c0a05d89470"
         },
         {
           "version": "1.0.17",
@@ -218,10 +218,10 @@
         }
       },
       "version": "1.0.18",
-      "versionDate": "2026-12-01T15:29:46Z",
-      "versionDescription": "# Ledger X 1.0.18 预览\n\n版本 1.0.18 · 构建 78.11 · fix/fx-reimb-entry 563d7ab 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
-      "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa",
-      "size": 12605097
+      "versionDate": "2026-12-01T17:09:25Z",
+      "versionDescription": "# Ledger X 1.0.18 开发版\n\n版本 1.0.18 · 构建 79 · main 76da047 。\n\n## 修复\n\n- 账本主文件用通配符读入一个文件夹（如 `include \"journals/*.bean\"`）时，新的一年记第一笔账不再给主文件多加一行 `include \"journals/2027.bean\"`：那一行会让 Beancount 把同一个文件读两次，bean-check 报 Duplicate filename parsed。按仓库结构整理条目时也一样。\n- 备注、说明、付款方、事件等文字里的反斜杠 `\\` 不再丢失：以前原样写入账本，Beancount 读的时候会把它去掉（`C:\\files` 读成 `C:files`）。现在写成 `\\\\`，账本里手写的 `\\n`、`\\t` 等也按 Beancount 的读法显示。\n- 常用交易置顶了几项时，按置顶的先后排列；以前账本设置每保存一次（任何一端改了共用设置），置顶的几项就变成按字母排。\n- 记一笔用另一种币种付款（如账单 CNY、从 HKD 账户扣款）保存后，接着记的下一笔仍是这一笔的账单币种，不再变成付款账户的币种；转账仍跟随转出账户。手机和 Mac 一样。\n- 「币种、汇率与手续费」里填实际扣款（换算金额 / 实际到账）时，算出的是汇率，账单金额保持不变；以前打开后先改金额，会把账单金额改掉、汇率反而算不出来。手机和 Mac 一样。\n- 先选了分类（或填收付款方时自动带出分类）再打开「可报销」，这个看不见的分类不再写进垫付的支出类型（`category:`）；关掉「可报销」，原来选的分类回来。编辑已有垫付时原有的支出类型照旧保留。手机、Mac 的完整表单和快速记账都一样。\n- 新建或重命名账户、记一笔里直接输入新账户、预算和工资条目里的账户，不再接受 Beancount 不认的账户名（如 `Assets:钱包`，大类之后要以大写字母或数字开头），以前能保存、之后 bean-check 报错；批次方法不再提供 AVERAGE（Beancount 3 不能按它卖出），已设为 AVERAGE 的账户仍显示原来的值。\n\n## 改进\n\n- Mac 版记一笔的支出、收入分类按窗口宽度排满两行，用过的在前、没用过的补在后面，不再最多 7 个、窗口宽时第二行空着；「全部」顶部的常用分类与卡片上显示的一致。\n- 手机记一笔选中带子类的大类后，子类那一行去掉右侧的「餐饮 › 午餐」说明，子类占满整行，能多露出几个。",
+      "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa",
+      "size": 12605094
     }
   ],
   "news": []
