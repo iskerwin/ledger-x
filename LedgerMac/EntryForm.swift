@@ -305,7 +305,7 @@ struct EntryForm: View {
         let onFloat = isFloatLink(draft.link.trimmed)
         return Section {
             Toggle(LS("可报销"), isOn: Binding(get: { draft.reimb }, set: { on in
-                draft.reimb = on
+                draft.setReimbursable(on)
                 // the newest petty cash with money left pays it, unless a link was already given
                 if on && draft.link.trimmed.isEmpty, let float = floats.last { draft.link = float.link }
                 if !on && isFloatLink(draft.link.trimmed) { draft.link = "" }

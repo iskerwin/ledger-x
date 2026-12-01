@@ -303,12 +303,7 @@ struct NewEntrySheet: View {
     /// the next entry of the same kind, on the same day from the same account
     private func startNext() {
         let kind = Self.formKinds.contains(draft.kind) ? draft.kind : formKind
-        var next = Self.blank(kind, ledger: ledger, derived: derived, config: config)
-        next.date = draft.date
-        if !draft.funding.isEmpty {
-            next.funding = draft.funding
-            next.currency = derived.acctCcy[draft.funding] ?? next.currency
-        }
+        let next = continuingDraft(Self.blank(kind, ledger: ledger, derived: derived, config: config), after: draft, derived)
         draft = next
         baseline = next
         snapshots = [:]

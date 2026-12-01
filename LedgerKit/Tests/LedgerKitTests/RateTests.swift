@@ -21,6 +21,38 @@ final class RateTests: XCTestCase {
         XCTAssertEqual(rateString(7), "7")
     }
 
+    func testTypingWhatWasChargedWorksOutTheRate() {
+        // opened with the bill's amount from the form and the ledger's rate
+        var parts = RateParts()
+        XCTAssertEqual(parts.computed, .converted)
+        parts.typed(.converted)
+        XCTAssertEqual(parts.computed, .rate)
+        parts.typed(.rate)
+        XCTAssertEqual(parts.computed, .converted)
+        // opened from an amount charged, or a rate, filled in before
+        var given = RateParts(given: .converted)
+        XCTAssertEqual(given.computed, .rate)
+        given.typed(.rate)
+        XCTAssertEqual(given.computed, .converted)
+        var byRate = RateParts(given: .rate)
+        byRate.typed(.converted)
+        XCTAssertEqual(byRate.computed, .rate)
+    }
+
+    func testNextEntryKeepsTheBillCurrency() {
+        let L = loadLedger(root: "main.bean") { _ in self.base }
+        let D = Derived(L, today: "2026-10-14")
+        var saved = newDraft(.expense, D, defaultFunding: "Assets:Bank:HSBC")
+        saved.date = "2026-10-13"; saved.currency = "CNY"
+        let next = continuingDraft(newDraft(.expense, D, defaultFunding: nil), after: saved, D)
+        XCTAssertEqual(next.funding, "Assets:Bank:HSBC")
+        XCTAssertEqual(next.date, "2026-10-13")
+        XCTAssertEqual(next.currency, "CNY")
+        var transfer = newDraft(.transfer, D, defaultFunding: "Assets:Bank:HSBC")
+        transfer.currency = "CNY"
+        XCTAssertEqual(continuingDraft(newDraft(.transfer, D, defaultFunding: nil), after: transfer, D).currency, "HKD")
+    }
+
     func testWritesWhatWasTyped() {
         let L = loadLedger(root: "main.bean") { _ in self.base }
         let D = Derived(L, today: "2026-10-14")

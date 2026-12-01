@@ -113,7 +113,7 @@ struct RateSheet: View {
     @State private var rate = ""
     @State private var converted = ""
     /// the two filled in last, newest first; the third is worked out
-    @State private var recent: [RatePart] = [.amount, .rate]
+    @State private var rateParts = RateParts()
     @State private var loaded = false
     @FocusState private var focus: RatePart?
 
@@ -138,7 +138,7 @@ struct RateSheet: View {
         Array(Set(derived.currencies + ledger.accounts.values.flatMap(\.currencies) + [working.currency, target]).subtracting([""])).sorted()
     }
     private func perUnit(_ value: Double) -> Double { reverse && value > 0 ? 1 / value : value }
-    private var computed: RatePart { RatePart.allCases.first { !recent.contains($0) } ?? .converted }
+    private var computed: RatePart { rateParts.computed }
     private var ledgerRate: Double? {
         guard let other, other != currency else { return nil }
         return convertAmount(ledger, 1, from: currency, to: other, date: working.date)
@@ -181,7 +181,7 @@ struct RateSheet: View {
         if working.feeMode == .deducted { working.feeCurrency = target }
         quotes = [:]
         explicitQuote = false
-        recent = [.amount, .rate]
+        rateParts = RateParts()
         rate = ledgerRate.map { rateString(perUnit($0)) } ?? ""
         recompute()
     }
@@ -220,7 +220,7 @@ struct RateSheet: View {
             }
             Button(LS("重置汇率"), systemImage: "arrow.counterclockwise") {
                 explicitQuote = false
-                recent = [.rate] + recent.filter { $0 != .rate }.prefix(1)
+                rateParts.typed(.rate)
                 rate = ledgerRate.map { rateString(perUnit($0)) } ?? ""
                 recompute()
             }
@@ -327,13 +327,13 @@ struct RateSheet: View {
         let given = draft.kind == .transfer ? draft.toAmount : draft.paid
         if draft.kind != .transfer && draft.byRate && !draft.rate.trimmed.isEmpty {
             rate = draft.rate.trimmed
-            recent = [.rate, .amount]
+            rateParts = RateParts(given: .rate)
         } else if evalAmount(given) != nil {
             converted = given
-            recent = [.converted, .amount]
+            rateParts = RateParts(given: .converted)
         } else {
             rate = ledgerRate.map { rateString(perUnit($0)) } ?? ""
-            recent = [.rate, .amount]
+            rateParts = RateParts(given: .rate)
         }
         if draft.kind == .transfer, let kept = draft.fxRate, quoteCurrenciesMatch(kept.text, currency, target),
            let sent = evalAmount(amount), let received = evalAmount(given),
@@ -356,7 +356,7 @@ struct RateSheet: View {
         guard loaded, focus == part else { return }
         if part == .rate { explicitQuote = true }
         quotes = [:]
-        if recent.first != part { recent = [part] + recent.filter { $0 != part }.prefix(1) }
+        rateParts.typed(part)
         recompute()
     }
 
