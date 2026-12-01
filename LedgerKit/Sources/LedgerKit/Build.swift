@@ -30,9 +30,9 @@ func decimalWeight(_ p: Posting) -> (n: Decimal, c: String)? {
 func accountUseErrors(_ t: Entry, _ p: Posting, _ acc: Account) -> [LedgerError] {
     var out: [LedgerError] = []
     func add(_ msg: String) { var e = LedgerError(entry: t, msg: msg); e.accountMisuse = true; out.append(e) }
-    if let o = acc.open, t.date < o { add(tr("\(p.account) 在 \(o) 才开立", "\(p.account) is not open until \(o)")) }
-    else if let c = acc.close, t.date > c { add(tr("\(p.account) 已于 \(c) 关闭", "\(p.account) was closed on \(c)")) }
-    if !acc.currencies.isEmpty, let c = p.currency, !acc.currencies.contains(c) { add(tr("\(p.account) 不允许 \(c)", "\(p.account) does not allow \(c)")) }
+    if let o = acc.open, t.date < o { add(Said.notOpenUntil(p.account, o)) }
+    else if let c = acc.close, t.date > c { add(Said.closed(p.account, c)) }
+    if !acc.currencies.isEmpty, let c = p.currency, !acc.currencies.contains(c) { add(Said.notAllowed(p.account, c)) }
     return out
 }
 
@@ -214,7 +214,7 @@ func bookTxn(_ t: Entry, _ inv: inout [String: [Lot]], _ methodOf: (String) -> S
         // reduction
         var cands = same.filter { sign($0.units) == -sign(units) && matchLot($0, spec) }
         if cands.isEmpty {
-            errors.append(LedgerError(entry: t, msg: tr("\(p.account) 找不到匹配的 \(currency) 批次 {\(spec.raw)}", "\(p.account): no \(currency) lot matches {\(spec.raw)}"), soft: true))
+            errors.append(LedgerError(entry: t, msg: Said.noLot(p.account, currency, spec.raw), soft: true))
             continue
         }
         var need = abs(units)
@@ -342,11 +342,11 @@ public func loadLedger(root: String = "main.bean", listFiles: (() -> [String])? 
             if inc.contains("*") || inc.contains("?") || inc.contains("[") {
                 // a wildcard: the matching files in name order, as Beancount does
                 guard let all = listFiles?() else {
-                    errors.append(softError(path, tr("无法展开 include \"\(inc)\"", "Cannot expand include \"\(inc)\"")))
+                    errors.append(softError(path, Said.includeUnexpanded(inc)))
                     continue
                 }
                 let hits = all.filter { globMatch(target, $0) }.sorted()
-                if hits.isEmpty { errors.append(softError(path, tr("include \"\(inc)\" 没有匹配的文件", "include \"\(inc)\" matches no file"))) }
+                if hits.isEmpty { errors.append(softError(path, Said.includeNoMatch(inc))) }
                 for h in hits { visit(h) }
                 continue
             }
@@ -365,7 +365,7 @@ public func loadLedger(root: String = "main.bean", listFiles: (() -> [String])? 
 /// main file's; accounts are those the ledger names anywhere. The documents point at their files from the main file.
 func documentsFromFolders(_ dirs: [String], root: String, entries: [Entry], listFiles: (() -> [String])?, errors: inout [LedgerError]) -> [Entry] {
     guard let all = listFiles?() else {
-        errors.append(softError(root, tr("无法列出文件，option \"documents\" 未生效", "Cannot list the files: option \"documents\" not applied")))
+        errors.append(softError(root, Said.documentsUnlisted()))
         return []
     }
     let base: String = { guard let r = root.range(of: "/", options: .backwards) else { return "" }; return String(root[..<r.upperBound]) }()
@@ -379,14 +379,14 @@ func documentsFromFolders(_ dirs: [String], root: String, entries: [Entry], list
     var out: [Entry] = []
     for d in dirs {
         if d.hasPrefix("/") {
-            errors.append(softError(root, tr("option \"documents\" 用的是电脑上的绝对路径 \(d)，App 只能找仓库里的文件夹", "option \"documents\" names a folder on a computer (\(d)); the app looks in the repository only")))
+            errors.append(softError(root, Said.documentsAbsolute(d)))
             continue
         }
         let dir = normalizePath(base + d)
         let pre = dir.isEmpty ? "" : dir + "/"
         let inDir = all.filter { $0.hasPrefix(pre) }.sorted()
         if inDir.isEmpty {
-            errors.append(LedgerError(file: root, line: 0, msg: tr("票据文件夹 \(dir) 不存在", "Document folder \(dir) does not exist")))
+            errors.append(LedgerError(file: root, line: 0, msg: Said.documentFolderMissing(dir)))
             continue
         }
         for f in inDir {
@@ -399,7 +399,7 @@ func documentsFromFolders(_ dirs: [String], root: String, entries: [Entry], list
             guard let m = dated.firstMatch(in: name, range: NSRange(location: 0, length: ns.length)) else { continue }
             let date = "\(ns.substring(with: m.range(at: 1)))-\(ns.substring(with: m.range(at: 2)))-\(ns.substring(with: m.range(at: 3)))"
             guard let real = Day.date(date), Day.string(real) == date else {
-                errors.append(LedgerError(file: root, line: 0, msg: tr("票据文件名的日期不对：\(name)", "Invalid date in a document's file name: \(name)")))
+                errors.append(LedgerError(file: root, line: 0, msg: Said.documentDate(name)))
                 continue
             }
             let e = Entry(type: .document, date: date, file: root, line: 0, startLine: -1, endLine: -1)
@@ -504,18 +504,17 @@ public func build(_ input: [Entry], files: [String] = [], options: [String: [Str
         switch e.type {
         case .open:
             let a = e.account ?? ""
-            if let ex = L.accounts[a], !ex.implicit { L.errors.append(LedgerError(entry: e, msg: tr("重复开立账户：\(a)", "Account opened twice: \(a)"))) }
+            if let ex = L.accounts[a], !ex.implicit { L.errors.append(LedgerError(entry: e, msg: Said.openedTwice(a))) }
             L.accounts[a] = Account(name: a, open: e.date, close: nil, currencies: e.currencies, booking: e.booking, meta: e.meta)
         case .close:
             let a = e.account ?? ""
             if L.accounts[a] != nil { L.accounts[a]!.close = e.date }
-            else { L.errors.append(LedgerError(entry: e, msg: tr("关闭了不存在的账户：\(a)", "Closing an account that was never opened: \(a)"))) }
+            else { L.errors.append(LedgerError(entry: e, msg: Said.closingUnopened(a))) }
         case .commodity: if let c = e.currency { L.commodities[c] = e.meta }
         case .price:
             L.prices.append(e)
             if e.number < 0 {
-                L.errors.append(LedgerError(entry: e, msg: tr("价格不能为负：\(e.currency ?? "") \(fmtNum(e.number)) \(e.quote ?? "")",
-                                                              "Negative prices are not allowed: \(e.currency ?? "") \(fmtNum(e.number)) \(e.quote ?? "")")))
+                L.errors.append(LedgerError(entry: e, msg: Said.negativePrice("\(e.currency ?? "") \(fmtNum(e.number)) \(e.quote ?? "")")))
             }
         case .event: L.events.append(e)
         case .note: L.notes.append(e)
@@ -540,13 +539,13 @@ public func build(_ input: [Entry], files: [String] = [], options: [String: [Str
                     L.errors += accountUseErrors(t, p, acc)
                 } else {
                     L.accounts[p.account] = Account(name: p.account, implicit: true)
-                    var e = LedgerError(entry: t, msg: tr("账户未开立：\(p.account)", "Account not opened: \(p.account)"))
+                    var e = LedgerError(entry: t, msg: Said.notOpened(p.account))
                     e.accountMisuse = true
                     L.errors.append(e)
                 }
             }
             for (c, v) in balanceTolerance.unbalanced(t) {
-                L.errors.append(LedgerError(entry: t, msg: tr("不平衡 \(fmtNum(v, 4)) \(c)", "Unbalanced by \(fmtNum(v, 4)) \(c)")))
+                L.errors.append(LedgerError(entry: t, msg: Said.unbalanced("\(fmtNum(v, 4)) \(c)")))
             }
             applyInventory(t, &inv)
             for p in t.postings { if let u = p.units, let c = p.currency { add(p.account, c, u) } }
@@ -579,7 +578,9 @@ public func build(_ input: [Entry], files: [String] = [], options: [String: [Str
             let ok = abs(got - e.number) <= tol + 1e-9
             L.balanceResults.append(BalanceResult(entry: e, got: got, ok: ok, diff: got - e.number))
             if !ok {
-                L.errors.append(LedgerError(entry: e, msg: tr("余额断言失败：\(acct) 应为 \(fmtNum(e.number)) \(ccy)，实际 \(fmtNum(got))（差 \(fmtNum(got - e.number))）", "Balance failed: \(acct) expected \(fmtNum(e.number)) \(ccy), got \(fmtNum(got)) (off by \(fmtNum(got - e.number)))")))
+                var err = LedgerError(entry: e, msg: Said.balanceFailed(acct, expected: "\(fmtNum(e.number)) \(ccy)", got: fmtNum(got), diff: fmtNum(got - e.number)))
+                err.balanceFailed = true
+                L.errors.append(err)
             }
         default: break
         }
@@ -596,8 +597,7 @@ public func build(_ input: [Entry], files: [String] = [], options: [String: [Str
     }
     for st in padStates where !st.filled {
         let a = st.pad.account ?? ""
-        L.errors.append(LedgerError(entry: st.pad, msg: tr("pad \(a) 没有生效：之后没有需要它补差额的余额断言",
-                                                          "pad \(a) has no effect: no balance assertion after it needed padding")))
+        L.errors.append(LedgerError(entry: st.pad, msg: Said.padUnused(a)))
     }
     for (i, t) in L.txns.enumerated() { t.id = i }
     L.final = bal
@@ -754,7 +754,7 @@ public func checkText(_ text: String, _ L: Ledger?) -> CheckResult {
                     if let acc = L.accounts[p.account] {
                         errors += accountUseErrors(e, p, acc)
                     } else if !opened(p.account) {
-                        var err = LedgerError(entry: e, msg: tr("账户未开立：" + p.account, "Account not opened: " + p.account))
+                        var err = LedgerError(entry: e, msg: Said.notOpened(p.account))
                         err.accountMisuse = true
                         errors.append(err)
                     }
@@ -764,7 +764,7 @@ public func checkText(_ text: String, _ L: Ledger?) -> CheckResult {
         } else if [.balance, .pad, .note, .document, .close].contains(e.type) {
             if let L = L {
                 for a in [e.account, e.source].compactMap({ $0 }) where L.accounts[a] == nil && !opened(a) {
-                    errors.append(LedgerError(entry: e, msg: tr("账户未开立：" + a, "Account not opened: " + a)))
+                    errors.append(LedgerError(entry: e, msg: Said.notOpened(a)))
                 }
             }
         } else if e.type == .open, let L = L, let a = e.account, let ex = L.accounts[a], !ex.implicit {

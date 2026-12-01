@@ -43,8 +43,8 @@ func runPlugins(_ L: Ledger) {
 
 // MARK: check_commodity: every currency in use has a commodity directive
 
-private func checkCommodity(_ L: Ledger) {
-    // the first entry each currency turns up in, in the ledger's order (Beancount reports them in that order)
+/// the first entry each currency turns up in, and the currencies in that order (Beancount reports them so)
+func currencyFirstUses(_ L: Ledger) -> (first: [String: Entry], order: [String]) {
     var first: [String: Entry] = [:], order: [String] = []
     func seen(_ c: String?, _ e: Entry) {
         guard let c = c, !c.isEmpty, first[c] == nil else { return }
@@ -67,8 +67,13 @@ private func checkCommodity(_ L: Ledger) {
     }
     // and the prices implicit_prices has added (made from the same postings, so nothing new in practice)
     for e in L.prices where e.synthetic { seen(e.currency, e); seen(e.quote, e) }
+    return (first, order)
+}
+
+private func checkCommodity(_ L: Ledger) {
+    let (first, order) = currencyFirstUses(L)
     for c in order where L.commodities[c] == nil {
-        var err = LedgerError(entry: first[c], msg: tr("缺少 commodity 声明：\(c)（check_commodity）", "Missing commodity directive for \(c) (check_commodity)"))
+        var err = LedgerError(entry: first[c], msg: Said.missingCommodity(c))
         err.fix = .declareCommodity(c)
         L.errors.append(err)
     }
@@ -109,6 +114,12 @@ private func implicitPrices(_ L: Ledger) {
 // MARK: noduplicates: no two directives exactly alike
 
 private func noDuplicates(_ L: Ledger) {
+    for (e, o) in duplicates(L) { L.errors.append(LedgerError(entry: e, msg: Said.duplicate(of: o))) }
+}
+
+/// each directive noduplicates reports, with the one it repeats
+func duplicates(_ L: Ledger) -> [(Entry, Entry)] {
+    var out: [(Entry, Entry)] = []
     var last: [String: Entry] = [:]
     // in Beancount's order — by date, kind and line number, whatever the file — with the prices implicit_prices
     // made (duplicate prices are allowed, as in Beancount); the later of two is the one reported
@@ -122,12 +133,10 @@ private func noDuplicates(_ L: Ledger) {
     }.map { $0.element }
     for e in all {
         let k = entryKey(e)
-        if let o = last[k], e.type != .price {
-            L.errors.append(LedgerError(entry: e, msg: tr("与 \(o.file):\(o.line) 的指令完全相同（noduplicates）",
-                                                         "Exactly the same as the directive at \(o.file):\(o.line) (noduplicates)")))
-        }
+        if let o = last[k], e.type != .price { out.append((e, o)) }
         last[k] = e
     }
+    return out
 }
 
 /// a number as Beancount writes it out: as many decimals as it was written with
@@ -195,6 +204,6 @@ private func leafOnly(_ L: Ledger) {
     }
     let opens = Dictionary(L.entries.filter { $0.type == .open }.compactMap { e in e.account.map { ($0, e) } }, uniquingKeysWith: { a, _ in a })
     for a in touched.intersection(parents).sorted() {
-        L.errors.append(LedgerError(entry: opens[a], msg: tr("\(a) 下面还有子账户，不能直接记账（leafonly）", "\(a) has accounts under it and cannot be booked to directly (leafonly)")))
+        L.errors.append(LedgerError(entry: opens[a], msg: Said.leafOnly(a)))
     }
 }

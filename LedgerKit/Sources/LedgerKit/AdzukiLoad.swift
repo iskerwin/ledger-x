@@ -19,17 +19,20 @@ func adzukiRead(root: String, paths: Set<String>?, read: @escaping (String) thro
 /// so editing works on them as on LedgerKit's own; their order is LedgerKit's (date, kind, then as read).
 public func loadLedgerAdzuki(root: String = "main.bean", listFiles: (() -> [String])? = nil, readFile: @escaping (String) throws -> String) -> Ledger {
     let (l, texts) = adzukiRead(root: root, paths: listFiles.map { Set($0()) }, read: readFile)
-    var a = AdzukiAssembly(l, root: root, texts: texts)
+    var a = AdzukiAssembly(l, root: root, texts: texts, listed: listFiles != nil)
     return a.ledger()
 }
 
 /// a repository path from one of adzuki's ("/ledger/a.bean" → "a.bean")
-private func repoPath(_ p: String) -> String { p.hasPrefix(Repo.base) ? String(p.dropFirst(Repo.base.count)) : p }
+func repoPath(_ p: String) -> String { p.hasPrefix(Repo.base) ? String(p.dropFirst(Repo.base.count)) : p }
 
 /// how many decimal places a number is written with ("1.50" → 2)
 private func places(_ n: String) -> Int {
-    guard let dot = n.firstIndex(of: ".") else { return 0 }
-    return n[n.index(after: dot)...].prefix { $0.isNumber }.count
+    var seen = false, count = 0
+    for b in n.utf8 {
+        if seen { if b >= 48 && b <= 57 { count += 1 } else { break } } else if b == 46 { seen = true }
+    }
+    return count
 }
 
 /// one file's text as bytes, for the slices adzuki points at
@@ -65,7 +68,17 @@ private struct AdzukiAssembly {
     /// the lots each posting with a cost holds, one per lot it was booked against
     var lots: [ObjectIdentifier: [(units: Double, cost: LotCost)]] = [:]
 
-    init(_ l: Adzuki.Ledger, root: String, texts: [String: String]) {
+    /// the repository's files were listed
+    let listed: Bool
+    /// each of adzuki's file names as a repository path, worked out once
+    var paths: [String: String] = [:]
+    mutating func path(_ f: String) -> String {
+        if let p = paths[f] { return p }
+        let p = repoPath(f); paths[f] = p; return p
+    }
+
+    init(_ l: Adzuki.Ledger, root: String, texts: [String: String], listed: Bool) {
+        self.listed = listed
         self.l = l; self.root = root
         sources = texts.mapValues(SourceBytes.init)
         var order: [String: Int] = [:]
@@ -101,7 +114,7 @@ private struct AdzukiAssembly {
                     e.synthetic = true; e.meta = Meta()
                     padding.append((e, key(s))); continue
                 }
-                parsed.append((e, (fileOrder[repoPath(s.file)] ?? 0) << 32 | Int(s.start)))
+                parsed.append((e, (fileOrder[path(s.file)] ?? 0) << 32 | Int(s.start)))
             } else {
                 e.synthetic = true; made.append(e)
             }
@@ -133,7 +146,7 @@ private struct AdzukiAssembly {
             case .txn:
                 L.txns.append(e)
                 // implicit_prices: the prices it makes, right after their transaction
-                for x in implicit["\(e.file)|\(e.line)"] ?? [] { x.startLine = e.startLine; x.endLine = e.endLine; L.prices.append(x) }
+                if !implicit.isEmpty, let made = implicit["\(e.file)|\(e.line)"] { for x in made { x.startLine = e.startLine; x.endLine = e.endLine; L.prices.append(x) } }
             default: break
             }
         }
@@ -182,7 +195,8 @@ private struct AdzukiAssembly {
             for p in e.postings {
                 guard let u = p.units, let c = p.currency else { continue }
                 bal[p.account, default: [:]][c, default: 0] += u
-                var held = inv[p.account] ?? []
+                // taken out and put back, so the array is changed in place rather than copied for each posting
+                var held = inv.removeValue(forKey: p.account) ?? []
                 func same(_ x: Lot, _ lc: LotCost?) -> Bool { x.currency == c && x.cost == lc }
                 if let parts = lots[ObjectIdentifier(p)] {
                     let reducing = method(p.account) != "NONE" && held.contains { $0.currency == c && $0.cost != nil && sign($0.units) == -sign(u) }
@@ -215,13 +229,16 @@ private struct AdzukiAssembly {
         L.inventory = inv
 
         // errors where they are, linked to the entry that starts on that line
-        var at: [String: Entry] = [:]
-        for e in L.entries + L.txns where at["\(e.file)|\(e.line)"] == nil { at["\(e.file)|\(e.line)"] = e }
+        struct Place: Hashable { let file: String, line: Int }
+        var at: [Place: Entry] = [:]
+        if !l.errors.isEmpty { for e in L.entries + L.txns { let k = Place(file: e.file, line: e.line); if at[k] == nil { at[k] = e } } }
+        let words = AdzukiErrors(L, root: root, listed: listed)
         L.errors = l.errors.map { x in
+            // `<check_commodity>`, `<load>` and the like name no file
             let file = x.file.hasPrefix("<") ? nil : repoPath(x.file)
             let line = x.line == 0 ? nil : Int(x.line)
-            if let f = file, let n = line, let e = at["\(f)|\(n)"] { return LedgerError(entry: e, msg: x.message) }
-            return LedgerError(file: file, line: line, msg: x.message)
+            let entry = file.flatMap { f in line.flatMap { at[Place(file: f, line: $0)] } }
+            return words.error(message: x.message, file: file, line: line, entry: entry)
         }
         buildRates(L)
         return L
@@ -255,8 +272,9 @@ private struct AdzukiAssembly {
     }
 
     static func meta(_ m: [Adzuki.MetaEntry]?) -> (Meta, automatic: Bool) {
+        guard let m, !m.isEmpty else { return (Meta(), false) }
         var out = Meta(), automatic = false
-        for x in m ?? [] {
+        for x in m {
             if x.key == "__automatic__" { automatic = true; continue }
             if x.key.hasPrefix("__") && x.key != "__implicit_prices__" { continue }
             switch x.value {
@@ -272,7 +290,7 @@ private struct AdzukiAssembly {
         return (out, automatic)
     }
 
-    func source(_ s: Adzuki.SourceRange) -> SourceBytes? { sources[repoPath(s.file)] }
+    mutating func source(_ s: Adzuki.SourceRange) -> SourceBytes? { sources[path(s.file)] }
 
     mutating func entry(_ d: Adzuki.Directive) -> Entry? {
         let type: EntryType
@@ -293,7 +311,7 @@ private struct AdzukiAssembly {
         let e: Entry
         var text = ""
         if let s = d.source {
-            e = Entry(type: type, date: d.date, file: repoPath(s.file), line: Int(s.firstLine), startLine: Int(s.firstLine) - 1, endLine: Int(s.lastLine) - 1)
+            e = Entry(type: type, date: d.date, file: path(s.file), line: Int(s.firstLine), startLine: Int(s.firstLine) - 1, endLine: Int(s.lastLine) - 1)
             text = source(s)?.slice(Int(s.start), Int(s.end)) ?? ""
             e.src = text
         } else if case .document = d.kind {
@@ -317,7 +335,9 @@ private struct AdzukiAssembly {
         case let .transaction(flag, payee, narration, tags, links, postings):
             e.flag = flag; e.payee = payee ?? ""; e.hasPayee = payee != nil; e.narration = narration
             e.tags = Self.written(tags, "#", text); e.links = Self.written(links, "^", text)
-            e.postings = self.postings(postings, d.source.flatMap { sources[repoPath($0.file)] })
+            var bytes: SourceBytes?
+            if let s = d.source { bytes = source(s) }
+            e.postings = self.postings(postings, bytes)
         case let .event(kind, description): e.name = kind; e.eventDescription = description
         case let .query(name, queryString): e.name = name; e.query = queryString
         case let .note(account, comment, _, _): e.account = account; e.comment = comment
@@ -410,6 +430,7 @@ private struct AdzukiAssembly {
             last = (a.line, p)
         }
         // as written: Beancount's booking groups them by currency
+        if zip(out, out.dropFirst()).allSatisfy({ $0.0 != 0 && $0.0 <= $1.0 }) { return out.map { $0.1 } }
         return out.enumerated().sorted { x, y in
             let lx = x.element.0 == 0 ? UInt32.max : x.element.0, ly = y.element.0 == 0 ? UInt32.max : y.element.0
             return lx != ly ? lx < ly : x.offset < y.offset

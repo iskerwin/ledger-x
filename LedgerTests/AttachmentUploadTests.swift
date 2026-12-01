@@ -50,6 +50,15 @@ final class AttachmentUploadTests: XCTestCase {
         try store.prepareAttachment(Data([1, 2, 3]), to: entry, ledgerID: store.cfg.id, path: path, account: "Assets:Bank:DemoBank")
     }
 
+    /// An attachment just written is in the repository before the tree is read again: the checks count it.
+    func testAnAttachmentJustWrittenCountsAsInTheRepository() async throws {
+        let (store, _) = try await fixture()
+        try await store.writeData(path, data: Data([1, 2, 3]), message: "x", to: store.backend)
+        XCTAssertEqual(store.writtenPaths(), [path])
+        await store.refresh()
+        XCTAssertEqual(store.writtenPaths(), [], "the tree read again has it")
+    }
+
     /// The saved job list must not carry the photo: views read the list on every redraw.
     func testJobListKeepsThePhotoInAFileOfItsOwn() async throws {
         let (store, entry) = try await fixture()
