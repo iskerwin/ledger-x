@@ -175,4 +175,23 @@ final class AccountFormTests: XCTestCase {
         XCTAssertEqual(entries.map(\.date), entries.map(\.date).sorted())
         XCTAssertEqual(try ledger().accounts["Assets:Bank"]?.open, "2024-12-01")
     }
+
+    // forms follow Beancount: no AVERAGE (it can't reduce), except for an account that has it; names as Beancount
+    // checks them
+    func testFormsFollowBeancount() {
+        XCTAssertFalse(AccountForm.bookings.contains("AVERAGE"))
+        XCTAssertEqual(AccountForm.bookings(keeping: "AVERAGE").last, "AVERAGE")
+        XCTAssertEqual(AccountForm.bookings(keeping: "FIFO"), AccountForm.bookings)
+        XCTAssertTrue(validNewAccount("Assets:Bank:微信"))
+        XCTAssertTrue(validNewAccount("Assets:2024"))
+        XCTAssertFalse(validNewAccount("Assets:钱包"))
+        XCTAssertFalse(validNewAccount("Assets:bank"))
+        XCTAssertFalse(validNewAccount("Other:Bank"))
+        guard case .failure = AccountForm(account: "Assets:钱包", date: "2020-01-01").directive(keeping: nil) else {
+            return XCTFail("an account Beancount refuses can't be opened")
+        }
+        var average = AccountForm(account: "Assets:Broker", date: "2020-01-01")
+        average.booking = "AVERAGE"
+        guard case .success = average.directive(keeping: nil) else { return XCTFail("an AVERAGE account can still be saved") }
+    }
 }

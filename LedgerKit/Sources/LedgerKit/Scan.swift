@@ -71,6 +71,17 @@ public func isAccountName(_ s: String) -> Bool {
     return accountLength(a, 0) == a.count && !a.isEmpty
 }
 
+/// a name a form may give an account, as Beancount checks it: one of the five roots, then a part that starts with an
+/// uppercase letter or a digit (`Assets:Bank:微信` passes, `Assets:钱包` does not)
+public func validNewAccount(_ a: String) -> Bool {
+    guard isAccountName(a) else { return false }
+    return AccountForm.roots.contains { root in
+        guard a.hasPrefix(root + ":"), let c = a.unicodeScalars.dropFirst(root.unicodeScalars.count + 1).first else { return false }
+        let k = c.properties.generalCategory
+        return k == .uppercaseLetter || k == .decimalNumber
+    }
+}
+
 /// length of a currency at the start of `s[i...]`, or 0
 func currencyLength(_ s: [US], _ i: Int) -> Int {
     let n = s.count
