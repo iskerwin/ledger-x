@@ -935,6 +935,11 @@ enum Prefs {
     func writeData(_ path: String, data: Data, message: String, to destination: LedgerBackend) async throws {
         let ledgerID = cfg.id
         try await destination.writeData(path, data: data, message: message)
+        markWritten(path, ledger: ledgerID)
+    }
+
+    /// `path` is known to be in `ledger`'s repository (written, or read back from it) before the tree shows it
+    func markWritten(_ path: String, ledger ledgerID: String) {
         guard cfg.id == ledgerID else { return }
         if writtenData.ledger != ledgerID { writtenData = (ledgerID, []) }
         writtenData.paths.insert(path)
@@ -966,18 +971,19 @@ enum Prefs {
 
     /// build the ledger with `ops` applied and ask the user about anything the change would break.
     /// Returns the ops to commit (marked `held` when kept on this device), or nil to go back and edit.
-    func review(_ ops: [Op]) async -> [Op]? {
+    /// `writing` are files written only once the check passes; the check counts them as in the repository.
+    func review(_ ops: [Op], writing: Set<String> = []) async -> [Op]? {
         let ledgerID = cfg.id
         // held changes that pass together with this one go out with it, in the same commit
         let heldGroups = Set(pending.compactMap { $0.held != nil ? $0.heldGroup : nil })
-        if !heldGroups.isEmpty, await issues(for: pending.filter { $0.held != nil } + ops).isEmpty {
+        if !heldGroups.isEmpty, await issues(for: pending.filter { $0.held != nil } + ops, writing: writing).isEmpty {
             guard cfg.id == ledgerID else { return nil }
             var out = ops
             if !out.isEmpty { out[0].releases = Array(heldGroups) }
             return out
         }
         guard cfg.id == ledgerID else { return nil }
-        let issues = await issues(for: ops)
+        let issues = await issues(for: ops, writing: writing)
         guard cfg.id == ledgerID else { return nil }
         if issues.isEmpty { return ops }
         Haptics.warning()
@@ -995,7 +1001,7 @@ enum Prefs {
 
     /// What the pre-commit check finds for `ops`, without asking anything. It compares the ledger as it
     /// will be on the server — pushable queue only, held and failed items left out — before and after.
-    func issues(for ops: [Op]) async -> [ChangeIssue] {
+    func issues(for ops: [Op], writing: Set<String> = []) async -> [ChangeIssue] {
         guard let tree = tree, !ops.isEmpty else { return [] }
         // renaming an account changes every key the check compares; nothing to learn from it
         if ops.allSatisfy({ $0.kind == .rename }) { return [] }
@@ -1003,7 +1009,7 @@ enum Prefs {
         let base = pending.filter { $0.failed == nil && $0.held == nil }
         let mine = Set(ops.map { $0.id })
         let after = base.filter { !mine.contains($0.id) } + ops.map { var o = $0; o.held = nil; return o }
-        let written = writtenPaths()
+        let written = writtenPaths().union(writing)
         let cachedBefore = L != nil && canReuseBuiltLedger(built: builtLedger, complete: builtLedgerComplete, files: files, ops: base) ? L : nil
         return await Task.detached(priority: .userInitiated) {
             let timing = SaveTiming()

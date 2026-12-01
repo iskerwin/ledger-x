@@ -96,6 +96,25 @@ final class AttachmentUploadTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(RecoveryFiles.load([Saved].self, kind: "attachments", ledger: store.cfg.id)).first?.data)
     }
 
+    /// The account document is written only after the check passes; the check counts it as there already.
+    func testCheckCountsTheDocumentAboutToBeWrittenAsInTheRepository() async throws {
+        let (store, _) = try await fixture()
+        let ops = try XCTUnwrap(store.makeOps("2026-10-19 document Assets:Bank:DemoBank \"\(path)\"", single: false))
+        let missing = await store.issues(for: ops)
+        XCTAssertFalse(missing.isEmpty)
+        let writing = await store.issues(for: ops, writing: [path])
+        XCTAssertTrue(writing.isEmpty)
+    }
+
+    /// A recovered upload whose remote copy was read back and matched counts as in the repository.
+    func testVerifiedRemoteCopyCountsAsInTheRepository() async throws {
+        let (store, _) = try await fixture()
+        let ops = try XCTUnwrap(store.makeOps("2026-10-19 document Assets:Bank:DemoBank \"\(path)\"", single: false))
+        store.markWritten(path, ledger: store.cfg.id)
+        let issues = await store.issues(for: ops)
+        XCTAssertTrue(issues.isEmpty)
+    }
+
     func testAccountDocumentTreeRefreshDoesNotReportItsOwnSaveAsDuplicate() async throws {
         let (store, _) = try await fixture()
         func issue(isSaving: Bool) -> String? {
