@@ -57,9 +57,17 @@ final class RateTests: XCTestCase {
     }
 
     func testNextEntryKeepsTheBillCurrency() {
-        let L = loadLedger(root: "main.bean") { _ in self.base }
+        // the HKD account's currency comes from what it was used in
+        let L = loadLedger(root: "main.bean") { _ in self.base + """
+        2026-10-01 * "Shop" "Paper"
+          Expenses:Shopping:Household  10.00 HKD
+          Assets:Bank:HSBC  -10.00 HKD
+
+        """ }
         let D = Derived(L, today: "2026-10-14")
+        XCTAssertEqual(D.acctCcy["Assets:Bank:HSBC"], "HKD")
         var saved = newDraft(.expense, D, defaultFunding: "Assets:Bank:HSBC")
+        XCTAssertEqual(saved.currency, "HKD")
         saved.date = "2026-10-13"; saved.currency = "CNY"
         let next = continuingDraft(newDraft(.expense, D, defaultFunding: nil), after: saved, D)
         XCTAssertEqual(next.funding, "Assets:Bank:HSBC")
