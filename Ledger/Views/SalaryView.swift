@@ -298,7 +298,7 @@ struct PayslipTemplateSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Label(LS("取消"), systemImage: "xmark").labelStyle(ControlLabelStyle()) } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button { Task { await save() } } label: { SaveLabel() }
-                        .disabled(t.employer.trimmed.isEmpty || t.items.contains { $0.name.trimmed.isEmpty || !isAccountName($0.account) })
+                        .disabled(t.employer.trimmed.isEmpty || t.items.contains { $0.name.trimmed.isEmpty || !validNewAccount($0.account) })
                 }
             }
             .sheet(item: Binding(get: { picking.map { PickIndex(k: $0) } }, set: { picking = $0?.k })) { p in
