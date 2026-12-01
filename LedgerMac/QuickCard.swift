@@ -711,7 +711,7 @@ struct QuickCard: View {
         let floats = derived.floats.filter { $0.left > 0.005 }
         let onFloat = d.reimb && isFloatLink(d.link.trimmed)
         let set = { (on: Bool, link: String) in
-            draft.reimb = on
+            draft.setReimbursable(on)
             draft.link = link
             draft.edited = nil
         }

@@ -502,11 +502,10 @@ struct AddForm: View {
         let floats = D.floats.filter { $0.left > 0.005 }
         let hint = LS("关联 ^link，如 reimburse-收付款方拼音-") + Day.today().replacingOccurrences(of: "-", with: "")
         let reimb = Binding<Bool>(get: { store.draft.reimb }, set: { on in
-            store.draft.reimb = on
+            store.draft.setReimbursable(on)
             // the newest petty cash with money left pays it, unless a link was already given
             if on && store.draft.link.trimmed.isEmpty, let f = floats.last { store.draft.link = f.link }
             if !on && isFloatLink(store.draft.link.trimmed) { store.draft.link = "" }
-            store.draft.edited = nil
         })
         let onFloat = isFloatLink(d.link.trimmed)
         func pick(_ l: String) { store.draft.link = l; store.draft.edited = nil }

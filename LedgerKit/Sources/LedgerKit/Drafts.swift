@@ -178,6 +178,8 @@ public struct Draft: Codable, Equatable {
     public var selection: DraftSelection? = nil
     /// 分录 / 文本 left before it was a whole entry, kept as it was for the way back (see `settingAside`)
     public var setAside: [Draft]? = nil
+    /// the category picked before 可报销 was switched on: hidden then and not written, back when it is switched off
+    public var categoryAside: String? = nil
     public var kind: DraftKind = .expense
     public var date = Day.today()
     public var payee = ""
@@ -234,6 +236,24 @@ public struct Draft: Codable, Equatable {
     /// a refund of an expense that had a bank fee: that fee, which can be taken back with it (off unless chosen)
     public var refundFee: RefundFee? = nil
     public init() {}
+}
+
+extension Draft {
+    /// 可报销 on or off. While on, the form shows the reimbursement account instead of the category, so a category
+    /// picked or filled in before is put aside rather than written as the advance's 支出类型 (`category:`); switched
+    /// off, it comes back. An advance opened for editing keeps the 支出类型 it was saved with.
+    public mutating func setReimbursable(_ on: Bool) {
+        guard on != reimb else { return }
+        reimb = on
+        if on {
+            categoryAside = account.isEmpty ? nil : account
+            account = ""
+        } else {
+            if account.isEmpty, let c = categoryAside { account = c }
+            categoryAside = nil
+        }
+        edited = nil
+    }
 }
 
 /// The bank fee of the expense a refund takes back, in the currency the account was charged. Merchants seldom
@@ -348,6 +368,18 @@ public func newDraft(_ kind: DraftKind = .expense, _ D: Derived, defaultFunding:
     let own = D.acctCcy[funding] ?? defaultCurrency ?? "CNY"
     d.currency = kind == .transfer || kind == .multi ? own : defaultCurrency ?? own
     d.rows = [DraftRow(), DraftRow(account: funding, currency: own)]
+    return d
+}
+
+/// the next entry after `saved`, from `fresh`: the same day and paying account; a transfer's currency is the account's,
+/// any other keeps the bill's currency just used (a CNY bill paid from an HKD card stays CNY)
+public func continuingDraft(_ fresh: Draft, after saved: Draft, _ D: Derived) -> Draft {
+    var d = fresh
+    d.date = saved.date
+    guard !saved.funding.isEmpty else { return d }
+    d.funding = saved.funding
+    let followsAccount = [.transfer, .multi].contains(d.kind) || [.transfer, .multi].contains(saved.kind)
+    d.currency = followsAccount ? D.acctCcy[saved.funding] ?? d.currency : saved.currency
     return d
 }
 
@@ -1396,6 +1428,21 @@ public func refundLinkOp(_ original: RefundOf, savedText: String) -> Op? {
 
 /// the three numbers of a payment in another currency; any two give the third
 public enum RatePart: String, CaseIterable, Hashable { case amount, rate, converted }
+
+/// amount × rate = converted: two filled in give the third. The bill's amount, from the form, stays as it is while it
+/// is filled in: typing what was charged works out the rate, typing the rate works out what was charged. Without an
+/// amount (or once it is worked out itself), the two typed last give the third.
+public struct RateParts: Equatable {
+    public private(set) var recent: [RatePart]
+    /// `given`: the rate or converted amount the sheet starts with
+    public init(given: RatePart = .rate) { recent = [.amount, given == .amount ? .rate : given] }
+    public var computed: RatePart { RatePart.allCases.first { !recent.contains($0) } ?? .converted }
+    /// typed into `p`; `amountGiven`: the amount field holds a number
+    public mutating func typed(_ p: RatePart, amountGiven: Bool) {
+        if p != .amount && amountGiven && recent.contains(.amount) { recent = [p, .amount] }
+        else if recent.first != p { recent = [p] + recent.filter { $0 != p }.prefix(1) }
+    }
+}
 
 /// the part not filled in, from the other two: an amount to the cent, a rate as it comes
 public func solveRate(_ missing: RatePart, amount: Double?, rate: Double?, converted: Double?) -> Double? {

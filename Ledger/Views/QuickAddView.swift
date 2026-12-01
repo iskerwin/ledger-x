@@ -846,7 +846,7 @@ struct QuickAddView: View {
         let floats = D.floats.filter { $0.left > 0.005 }
         let onFloat = d.reimb && isFloatLink(d.link.trimmed)
         let set = { (on: Bool, link: String) in
-            store.draft.reimb = on
+            store.draft.setReimbursable(on)
             store.draft.link = link
             store.draft.edited = nil
         }

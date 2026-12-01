@@ -64,6 +64,34 @@ final class ReimbursementDraftTests: XCTestCase {
         XCTAssertTrue(sameTxn(t, ledger(prefix + draftText(back, after, derived)).txns.last!))
     }
 
+    func testCategoryPickedBeforeSwitchingOnIsNotWritten() {
+        let L = ledger(base + "2026-01-01 open Expenses:Travel CNY\n"), D = Derived(L)
+        var d = draft(); d.reimb = false; d.account = "Expenses:Travel"
+        d.setReimbursable(true)
+        XCTAssertEqual(d.account, "")
+        let text = draftText(d, L, D)
+        XCTAssertTrue(text.contains(D.receivable))
+        XCTAssertFalse(text.contains("category:"))
+        XCTAssertFalse(text.contains("Expenses:"))
+        d.setReimbursable(false)
+        XCTAssertEqual(d.account, "Expenses:Travel")
+        XCTAssertNil(d.categoryAside)
+    }
+
+    func testPayeeFilledAfterSwitchingOnLeavesNoCategory() {
+        let L = ledger(base + """
+        2026-01-01 open Expenses:Travel CNY
+        2026-10-01 * "Demo supplier" "Taxi"
+          Expenses:Travel  25.00 CNY
+          Assets:Bank:Demo  -25.00 CNY
+
+        """), D = Derived(L)
+        var d = draft(); d.payee = ""
+        d = applyingPayee(d, name: "Demo supplier", D)
+        XCTAssertEqual(d.account, "")
+        XCTAssertFalse(draftText(d, L, D).contains("category:"))
+    }
+
     func testExistingCategorySurvivesEditing() throws {
         let L = ledger(base + """
         2026-01-01 open Expenses:Travel CNY

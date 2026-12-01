@@ -395,10 +395,7 @@ extension Store {
         // the original purchase gets the refund link that is actually in the saved text (it may have been edited)
         if let o = d.refundOf, let link = refundLinkOp(o, savedText: text) { ops.append(link) }
         guard let checked = await review(ops) else { return false }
-        var nd = newDraftFor(d.kind == .refund ? .expense : d.kind)
-        nd.funding = d.funding
-        nd.date = d.date
-        nd.currency = entryCurrency(nd.kind, funding: d.funding)
+        var nd = continuingDraft(newDraftFor(d.kind == .refund ? .expense : d.kind), after: d, D)
         // the events follow the kept date, unless they were picked by hand
         if nd.kind != .transfer {
             nd.events = d.eventsTouched ? d.events : autoEvents(on: nd.date)
