@@ -713,6 +713,7 @@ struct QuickCard: View {
         let set = { (on: Bool, link: String) in
             draft.setReimbursable(on)
             draft.link = link
+            draft.edited = nil
         }
         Button { set(false, isFloatLink(d.link.trimmed) ? "" : d.link) } label: {
             if !d.reimb { Label(LS("不报销"), systemImage: "checkmark") } else { Text(LS("不报销")) }

@@ -78,6 +78,20 @@ final class ReimbursementDraftTests: XCTestCase {
         XCTAssertNil(d.categoryAside)
     }
 
+    func testPayeeFilledAfterSwitchingOnLeavesNoCategory() {
+        let L = ledger(base + """
+        2026-01-01 open Expenses:Travel CNY
+        2026-10-01 * "Demo supplier" "Taxi"
+          Expenses:Travel  25.00 CNY
+          Assets:Bank:Demo  -25.00 CNY
+
+        """), D = Derived(L)
+        var d = draft(); d.payee = ""
+        d = applyingPayee(d, name: "Demo supplier", D)
+        XCTAssertEqual(d.account, "")
+        XCTAssertFalse(draftText(d, L, D).contains("category:"))
+    }
+
     func testExistingCategorySurvivesEditing() throws {
         let L = ledger(base + """
         2026-01-01 open Expenses:Travel CNY

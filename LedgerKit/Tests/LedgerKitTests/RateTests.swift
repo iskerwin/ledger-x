@@ -22,21 +22,38 @@ final class RateTests: XCTestCase {
     }
 
     func testTypingWhatWasChargedWorksOutTheRate() {
-        // opened with the bill's amount from the form and the ledger's rate
+        // opened with the bill's amount from the form and the ledger's rate: the amount stays as it is
         var parts = RateParts()
         XCTAssertEqual(parts.computed, .converted)
-        parts.typed(.converted)
+        parts.typed(.converted, amountGiven: true)
         XCTAssertEqual(parts.computed, .rate)
-        parts.typed(.rate)
+        parts.typed(.rate, amountGiven: true)
         XCTAssertEqual(parts.computed, .converted)
+        parts.typed(.converted, amountGiven: true)
+        XCTAssertEqual(parts.computed, .rate)
         // opened from an amount charged, or a rate, filled in before
         var given = RateParts(given: .converted)
         XCTAssertEqual(given.computed, .rate)
-        given.typed(.rate)
+        given.typed(.rate, amountGiven: true)
         XCTAssertEqual(given.computed, .converted)
         var byRate = RateParts(given: .rate)
-        byRate.typed(.converted)
+        byRate.typed(.converted, amountGiven: true)
         XCTAssertEqual(byRate.computed, .rate)
+    }
+
+    func testWithoutAnAmountTheTwoTypedLastGiveIt() {
+        var parts = RateParts()
+        parts.typed(.converted, amountGiven: false)
+        parts.typed(.rate, amountGiven: false)
+        XCTAssertEqual(parts.computed, .amount)
+        // the amount worked out is not held: the rate and what was charged still give it
+        parts.typed(.rate, amountGiven: true)
+        XCTAssertEqual(parts.computed, .amount)
+        parts.typed(.converted, amountGiven: true)
+        XCTAssertEqual(parts.computed, .amount)
+        // typed into the amount: it and the newest of the others give the third
+        parts.typed(.amount, amountGiven: true)
+        XCTAssertEqual(parts.computed, .rate)
     }
 
     func testNextEntryKeepsTheBillCurrency() {

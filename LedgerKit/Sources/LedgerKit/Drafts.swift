@@ -1429,15 +1429,18 @@ public func refundLinkOp(_ original: RefundOf, savedText: String) -> Op? {
 /// the three numbers of a payment in another currency; any two give the third
 public enum RatePart: String, CaseIterable, Hashable { case amount, rate, converted }
 
-/// amount × rate = converted: the two filled in last, newest first, give the third. The bill's amount comes from the
-/// form and counts as the newest when the sheet opens, so typing what was charged works out the rate, not the amount.
+/// amount × rate = converted: two filled in give the third. The bill's amount, from the form, stays as it is while it
+/// is filled in: typing what was charged works out the rate, typing the rate works out what was charged. Without an
+/// amount (or once it is worked out itself), the two typed last give the third.
 public struct RateParts: Equatable {
     public private(set) var recent: [RatePart]
     /// `given`: the rate or converted amount the sheet starts with
     public init(given: RatePart = .rate) { recent = [.amount, given == .amount ? .rate : given] }
     public var computed: RatePart { RatePart.allCases.first { !recent.contains($0) } ?? .converted }
-    public mutating func typed(_ p: RatePart) {
-        if recent.first != p { recent = [p] + recent.filter { $0 != p }.prefix(1) }
+    /// typed into `p`; `amountGiven`: the amount field holds a number
+    public mutating func typed(_ p: RatePart, amountGiven: Bool) {
+        if p != .amount && amountGiven && recent.contains(.amount) { recent = [p, .amount] }
+        else if recent.first != p { recent = [p] + recent.filter { $0 != p }.prefix(1) }
     }
 }
 

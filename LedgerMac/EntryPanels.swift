@@ -220,7 +220,7 @@ struct RateSheet: View {
             }
             Button(LS("重置汇率"), systemImage: "arrow.counterclockwise") {
                 explicitQuote = false
-                rateParts.typed(.rate)
+                rateParts.typed(.rate, amountGiven: evalAmount(amount) != nil)
                 rate = ledgerRate.map { rateString(perUnit($0)) } ?? ""
                 recompute()
             }
@@ -356,7 +356,7 @@ struct RateSheet: View {
         guard loaded, focus == part else { return }
         if part == .rate { explicitQuote = true }
         quotes = [:]
-        rateParts.typed(part)
+        rateParts.typed(part, amountGiven: evalAmount(amount) != nil)
         recompute()
     }
 
