@@ -245,7 +245,7 @@ struct EntryListCard<Header: View>: View {
                 }
             }
         }
-        .entryTasks($tasks, ledger: ledger, config: config, folder: folder)
+        .entryTasks($tasks, ledger: ledger, config: config, folder: folder, account: account)
     }
 }
 
@@ -317,7 +317,7 @@ struct EntryTasks {
 
     mutating func order(_ entry: Entry, _ ledger: Ledger) {
         let day = Self.sameDay(entry, ledger)
-        if day.count > 1 { ordering = DayOrder(entries: day) }
+        if day.count > 1 { ordering = DayOrder(entries: day, chosen: entry.startLine) }
     }
 
     /// a purchase not yet part of a subscription can start one, as the phone's 加入订阅管理
@@ -405,7 +405,8 @@ func entryActions(_ entry: Entry, _ ledger: Ledger, _ config: LedgerXConfig?, fo
 
 extension View {
     /// the form, the question before deleting, and what a save would break, for a page that lists entries
-    func entryTasks(_ tasks: Binding<EntryTasks>, ledger: Ledger, config: LedgerXConfig?, folder: URL) -> some View {
+    /// `account`: the account the page looks through, if any
+    func entryTasks(_ tasks: Binding<EntryTasks>, ledger: Ledger, config: LedgerXConfig?, folder: URL, account: String? = nil) -> some View {
         opensEntry(when: Binding(get: { tasks.wrappedValue.editing != nil }, set: { if !$0 { tasks.wrappedValue.editing = nil } }),
                    editing: tasks.wrappedValue.editing?.draft, ledger: ledger, config: config, folder: folder)
             .alert(LS("删除这笔交易？"), isPresented: tasks.deleting.present(), presenting: tasks.wrappedValue.deleting) { entry in
@@ -423,7 +424,7 @@ extension View {
                 Text(review.save.issues.map(\.detail).joined(separator: "\n"))
             }
             .alert(tasks.wrappedValue.notice ?? "", isPresented: tasks.notice.present()) {}
-            .sheet(item: tasks.ordering) { order in DayOrderSheet(order: order, ledger: ledger, folder: folder) }
+            .sheet(item: tasks.ordering) { order in DayOrderSheet(order: order, ledger: ledger, folder: folder, account: account) }
             .sheet(item: tasks.subscribing) { SubscriptionEditor(draft: $0, ledger: ledger, config: config, folder: folder) }
             .sheet(item: tasks.fielding) { AdvanceFieldsSheet(entry: $0, ledger: ledger, config: config, folder: folder) }
             .sheet(item: tasks.batching) { BatchEditSheet(request: $0, ledger: ledger, folder: folder) }
@@ -436,6 +437,8 @@ extension View {
 struct DayOrder: Identifiable {
     let id = UUID()
     let entries: [Entry]
+    /// the one it was opened from (its first line in the file): picked and in view when the sheet opens
+    let chosen: Int
 }
 
 /// 调整当天顺序: drag the day's entries into the order they happened; saved, they trade places in their file and whatever
@@ -444,7 +447,10 @@ struct DayOrderSheet: View {
     let order: DayOrder
     let ledger: Ledger
     let folder: URL
+    /// the account the list was looked through: amounts as they moved in it, as on the list's rows
+    let account: String?
     @State private var items: [Entry] = []
+    @State private var picked: Int?
     @State private var saving = false
     /// why it wasn't saved; the order stays as dragged
     @State private var message = ""
@@ -454,19 +460,25 @@ struct DayOrderSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(LS("调整当天顺序")).font(.headline)
-            List {
+            ScrollViewReader { proxy in
+            List(selection: $picked) {
                 ForEach(items, id: \.startLine) { entry in
-                    let line = JournalRow(entry, ledger, account: nil)
+                    let line = JournalRow(entry, ledger, account: account)
                     HStack {
                         Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
                         Text([line.payee, line.note].filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
                         Spacer()
-                        if let amount = line.amounts.first { Text(amount.text).monospacedDigit().foregroundStyle(amount.tone.color) }
+                        AmountCell(line: line, balance: nil, picked: picked == entry.startLine)
                     }
                 }
                 .onMove { items.move(fromOffsets: $0, toOffset: $1) }
             }
-            .frame(minHeight: 180)
+            // a sheet takes the list's ideal height, which is a few rows: room for the day's entries instead, a line more
+            // for what another currency's account paid (up to a screenful; past that it scrolls, with the chosen one
+            // brought into view)
+            .frame(minHeight: 180, idealHeight: min(order.entries.reduce(16) { $0 + 28 + 14 * CGFloat(JournalRow($1, ledger, account: account).charged.count) }, 400))
+            .onAppear { picked = order.chosen; proxy.scrollTo(order.chosen, anchor: .center) }
+            }
             Text(message)
                 .font(.callout)
                 .foregroundStyle(Color.loss)
