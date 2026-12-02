@@ -134,4 +134,41 @@ final class JournalRowTests: XCTestCase {
         defer { KitPrivacy.masked = false }
         XCTAssertEqual(coffee.amounts.first?.text, "¥***")
     }
+
+    /// an advance to be reimbursed and its refund read as the spending and the refund they are, in the bill's
+    /// currency (what the account paid in another one underneath), not as money moving between accounts
+    func testAdvanceAndItsRefundReadAsSpendingAndRefund() {
+        let L = loadLedger(root: "main.bean") { _ in """
+        option "operating_currency" "CNY"
+        2026-01-01 open Assets:Bank:HK HKD
+        2026-01-01 open Assets:EWallet CNY
+        2026-01-01 open Assets:Receivable:Reimbursement CNY
+        2026-01-01 open Assets:Receivable:Personal CNY
+
+        2026-12-02 * "五金店" "工具" #reimbursed
+          Assets:Receivable:Reimbursement  72.00 CNY @ 1.20055 HKD
+          Assets:Bank:HK  -86.44 HKD
+
+        2026-12-02 * "五金店" "工具退款" #reimbursed #refund
+          Assets:EWallet  65.00 CNY
+          Assets:Receivable:Reimbursement  -65.00 CNY
+
+        2026-12-02 * "借给王五"
+          Assets:Receivable:Personal  100.00 CNY
+          Assets:EWallet  -100.00 CNY
+
+        """ }
+        let rows = journalRows(L)
+        let advance = rows.first { $0.note == "工具" }!, refund = rows.first { $0.note == "工具退款" }!
+        XCTAssertEqual(advance.amounts, [ShownAmount(amount: -72, currency: "CNY", tone: .loss)])
+        XCTAssertEqual(advance.charged, [ShownAmount(amount: -86.44, currency: "HKD", tone: .neutral)])
+        XCTAssertEqual(refund.amounts, [ShownAmount(amount: 65, currency: "CNY", tone: .gain)])
+        XCTAssertEqual(refund.charged, [])
+        // in the account it read as it moved there
+        XCTAssertEqual(journalRows(L, account: "Assets:Bank:HK").first?.amounts, [ShownAmount(amount: -86.44, currency: "HKD", tone: .loss)])
+        // lending to someone is still money moving
+        let loan = rows.first { $0.payee == "借给王五" }!
+        XCTAssertEqual(loan.amounts.first?.tone, .neutral)
+        XCTAssertNil(reimbursementLines(loan.entry))
+    }
 }
