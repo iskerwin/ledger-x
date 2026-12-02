@@ -1,0 +1,16 @@
+; 调整当天顺序 opened from an account: a CNY bill paid from an HKD account reads in HKD there, as on the account's list
+2026-01-01 open Assets:Bank:ExampleHK HKD
+2026-01-01 open Expenses:Food:Example
+2026-01-01 open Equity:Opening-Balances
+
+2026-10-02 * "Example bank" "Opening balance"
+  Assets:Bank:ExampleHK  5000.00 HKD
+  Equity:Opening-Balances
+
+2026-10-21 * "Day order lunch" "Lunch"
+  Expenses:Food:Example  50.00 CNY @ 1.08 HKD
+  Assets:Bank:ExampleHK  -54.00 HKD
+
+2026-10-21 * "Day order coffee" "Coffee"
+  Expenses:Food:Example  20.00 HKD
+  Assets:Bank:ExampleHK  -20.00 HKD

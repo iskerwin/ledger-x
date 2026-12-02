@@ -1037,7 +1037,7 @@ struct RegisterView: View {
     private func itemRow(_ it: Item, _ check: Bool) -> some View {
         switch it {
         case .txn(let t, let b):
-            NavigationLink(value: TxDest(t)) { TxRow(t: t, account: account, balance: b, showDate: true) }
+            NavigationLink(value: TxDest(t, account: account)) { TxRow(t: t, account: account, balance: b, showDate: true) }
                 .entryActions(t)
         case .balance(let r):
             let own = r.entry.account == account && check
