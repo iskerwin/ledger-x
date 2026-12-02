@@ -474,7 +474,7 @@ struct DayOrderSheet: View {
             }
             // a sheet takes the list's ideal height, which is a few rows: room for the day's entries instead (up to a
             // screenful; past that it scrolls, with the chosen one brought into view)
-            .frame(minHeight: 180, idealHeight: min(CGFloat(order.entries.count) * 28 + 16, 560))
+            .frame(minHeight: 180, idealHeight: min(CGFloat(order.entries.count) * 28 + 16, 400))
             .onAppear { picked = order.chosen; proxy.scrollTo(order.chosen, anchor: .center) }
             }
             Text(message)

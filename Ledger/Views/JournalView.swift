@@ -673,7 +673,7 @@ struct JournalView: View {
                     let just = store.justSaved != nil && store.justSaved == normEntryText(t.src)
                     NavigationLink(value: TxDest(t, account: account)) { TxRow(t: t, account: account) }
                         .zoomSource(TxDest(t, account: account), in: zoom)
-                        .entryActions(t)
+                        .entryActions(t, account: account)
                         // just saved from the form: the row lights up for a moment, then settles
                         .listRowBackground(just ? Color.jade.soft : nil)
                         .animation(AppMotion.standard, value: just)
