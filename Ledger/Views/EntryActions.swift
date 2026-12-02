@@ -156,7 +156,7 @@ private struct EntryActions: ViewModifier {
                 if push != nil {
                     Menu {
                         if entry.type == .txn {
-                            if !entry.synthetic, let L = store.L, classify(entry, L).kind == .expense {
+                            if let L = store.L, let D = store.D, refundable(entry, L, receivable: D.receivable) {
                                 Button { refund() } label: { Label(LS("退款"), systemImage: "arrow.uturn.backward") }
                             }
                             Button { push?(TxDest(entry, account: account)) } label: { Label(LS("交易详情"), systemImage: "list.bullet.rectangle") }

@@ -304,8 +304,9 @@ struct EntryTasks {
         editing = Edited(draft: refundDraft(entry, ledger, folderDerived(ledger, config: config), defaultFunding: config?.defaultFunding))
     }
 
-    static func refundable(_ entry: Entry, _ ledger: Ledger) -> Bool {
-        entry.editable && classify(entry, ledger).kind == .expense
+    /// spending, or an advance to be reimbursed
+    static func refundable(_ entry: Entry, _ ledger: Ledger, _ config: LedgerXConfig?) -> Bool {
+        entry.editable && LedgerKit.refundable(entry, ledger, receivable: folderDerived(ledger, config: config).receivable)
     }
 
     /// the entries sharing this one's day and file, in file order; more than one can be put in order
@@ -321,7 +322,7 @@ struct EntryTasks {
 
     /// a purchase not yet part of a subscription can start one, as the phone's 加入订阅管理
     static func subscribable(_ entry: Entry, _ ledger: Ledger) -> Bool {
-        refundable(entry, ledger) && subscriptionCharge(entry, ledger.subscriptionsKept()) == nil
+        entry.editable && classify(entry, ledger).kind == .expense && subscriptionCharge(entry, ledger.subscriptionsKept()) == nil
     }
 
     mutating func subscribe(_ entry: Entry, _ ledger: Ledger) {
@@ -380,7 +381,7 @@ func entryActions(_ entry: Entry, _ ledger: Ledger, _ config: LedgerXConfig?, fo
     }
     var items = [TableMenuItem(title: LS("编辑…"), enabled: entry.editable) { tasks.wrappedValue.edit(entry, ledger, config) },
                  TableMenuItem(title: LS("复制为新交易…"), enabled: entry.editable, key: EntryMenu.duplicate) { tasks.wrappedValue.copyAsNew(entry, ledger, config) }]
-    if EntryTasks.refundable(entry, ledger) {
+    if EntryTasks.refundable(entry, ledger, config) {
         items.append(TableMenuItem(title: LS("登记退款…")) { tasks.wrappedValue.refund(entry, ledger, config) })
     }
     if EntryTasks.sameDay(entry, ledger).count > 1 {

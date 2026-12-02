@@ -913,7 +913,7 @@ struct TxDetailView: View {
         }
     }
 
-    /// 编辑, 复制, 退款 (退款 for spending only). Same height and width; 编辑 is the filled action.
+    /// 编辑, 复制, 退款 (退款 for spending and advances to be reimbursed). Same height and width; 编辑 is the filled action.
     private func actionBar(_ t: Entry, _ L: Ledger, _ D: Derived) -> some View {
         var items = [
             ActionRow.Item(title: LS("编辑"), systemImage: "pencil", emphasis: .primary) {
@@ -929,7 +929,7 @@ struct TxDetailView: View {
                 again(t, L, D, kind: nil)
             },
         ]
-        if classify(t, L).kind == .expense {
+        if refundable(t, L, receivable: D.receivable) {
             items.append(ActionRow.Item(title: LS("退款"), systemImage: "arrow.uturn.backward") {
                 refund(t, L, D)
             })
