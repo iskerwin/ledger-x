@@ -1488,6 +1488,19 @@ public func draftRate(_ d: Draft) -> Double? {
 /// the draft with the conversion filled in. A rate typed in (and the amount charged worked out from it) is
 /// written as it is (`@ 1.17912 HKD`); otherwise the amount charged is (`@@`, or the per-unit price it
 /// comes to). A transfer takes the amount received.
+/// The account the conversion lands in (the paying account; a transfer's receiving one) is now `a`. A conversion into a
+/// currency `a` does not hold belonged to the old account: it goes, and the entry is written in `a`'s own currency.
+public func settingConversionAccount(_ d: Draft, _ a: String, _ L: Ledger, _ D: Derived) -> Draft {
+    var x = d
+    let before = conversionCurrency(d, L, D)
+    if x.kind == .transfer { x.to = a } else { x.funding = a }
+    if let c = x.targetCurrency, !accountTakes(a, c, L) { x.targetCurrency = nil }
+    guard conversionCurrency(x, L, D) != before else { return x }
+    x.targetCurrency = nil; x.fxRate = nil
+    if x.kind == .transfer { x.toAmount = "" } else { x.paid = ""; x.rate = ""; x.byRate = false }
+    return x
+}
+
 public func setConversion(_ d: inout Draft, amount: String, rate: String, converted: String, computed: RatePart) {
     d.amount = amount
     if d.kind == .transfer {

@@ -63,7 +63,13 @@ struct AddForm: View {
 
     private func field(_ kp: WritableKeyPath<Draft, String>) -> Binding<String> {
         Binding(get: { store.draft[keyPath: kp] }, set: {
-            store.draft[keyPath: kp] = $0; store.draft.edited = nil
+            let lands = store.draft.kind == .transfer ? \Draft.to : \Draft.funding
+            if kp == lands, let L = store.L, let D = store.D {
+                store.draft = settingConversionAccount(store.draft, $0, L, D)
+            } else {
+                store.draft[keyPath: kp] = $0
+            }
+            store.draft.edited = nil
             if kp == \Draft.account || kp == \Draft.funding {
                 var selection = store.draft.selection ?? DraftSelection()
                 if kp == \Draft.account { selection.category = true } else { selection.funding = true }
