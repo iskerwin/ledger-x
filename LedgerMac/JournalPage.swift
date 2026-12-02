@@ -94,7 +94,7 @@ struct JournalPage: View {
         .filtering($text, $searching)
         // a change made while the last one is still being worked out takes its place
         .task(id: key) { await rebuild() }
-        .entryTasks($tasks, ledger: ledger, config: config, folder: folder)
+        .entryTasks($tasks, ledger: ledger, config: config, folder: folder, account: heldAccount)
     }
 
     /// what kind, how many; when and which account are the window's, in the toolbar

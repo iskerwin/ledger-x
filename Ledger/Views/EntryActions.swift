@@ -111,6 +111,8 @@ private struct EntryActions: ViewModifier {
     @Environment(\.push) private var push
     let entry: Entry
     var edit: (() -> Void)?
+    /// the account the list looks through: 交易详情 reads in it too
+    var account: String?
     @State private var deletion: EntryDeletion?
     @State private var source: EntrySourceTarget?
     @State private var opening = false
@@ -157,7 +159,7 @@ private struct EntryActions: ViewModifier {
                             if let L = store.L, let D = store.D, refundable(entry, L, receivable: D.receivable) {
                                 Button { refund() } label: { Label(LS("退款"), systemImage: "arrow.uturn.backward") }
                             }
-                            Button { push?(TxDest(entry)) } label: { Label(LS("交易详情"), systemImage: "list.bullet.rectangle") }
+                            Button { push?(TxDest(entry, account: account)) } label: { Label(LS("交易详情"), systemImage: "list.bullet.rectangle") }
                             ForEach(Array(Set(entry.postings.map(\.account))).sorted(), id: \.self) { account in
                                 Button { push?(AccountDest(name: account)) } label: { Label(acctDisplay(account), systemImage: "building.columns") }
                             }
@@ -364,8 +366,8 @@ struct EntrySourceSheet: View {
 }
 
 extension View {
-    func entryActions(_ entry: Entry, edit: (() -> Void)? = nil) -> some View {
-        modifier(EntryActions(entry: entry, edit: edit))
+    func entryActions(_ entry: Entry, edit: (() -> Void)? = nil, account: String? = nil) -> some View {
+        modifier(EntryActions(entry: entry, edit: edit, account: account))
     }
 
     @ViewBuilder
