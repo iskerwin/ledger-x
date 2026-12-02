@@ -86,7 +86,8 @@ final class BalanceToleranceTests: XCTestCase {
         """
         let r = filled(body)
         XCTAssertEqual(r.units, -0.687279, "used to be filled in as -0.69, then off balance by 0.0027 USD")
-        XCTAssertEqual(r.digits, 6)
+        // Beancount 3.2.3 fills in -0.6872790 USD: the cost's 4 places plus the units' 3
+        XCTAssertEqual(r.digits, 7)
         XCTAssertEqual(r.errors, [])
         XCTAssertEqual(filled(body, options: "option \"inferred_tolerance_default\" \"USD:0.005\"\n").units, -0.69)
         XCTAssertEqual(filled(body, options: "option \"inferred_tolerance_default\" \"*:0.005\"\n").units, -0.69)

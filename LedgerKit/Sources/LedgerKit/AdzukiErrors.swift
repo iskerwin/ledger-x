@@ -71,6 +71,9 @@ final class AdzukiErrors {
             let inc = g[0], wild = inc.contains { "*?[".contains($0) }
             e.msg = wild && !listed ? Said.includeUnexpanded(inc) : Said.includeNoMatch(inc)
             e.soft = wild && !listed
+        } else if let g = m(#"Error importing "(.+)": adzuki runs no Python plugins"#) {
+            // listed under the ledger's plugins as not run; bean-check on a computer runs it
+            e.msg = Said.pythonPlugin(g[0]); e.soft = true
         } else if let g = m(#"Invalid token: '(.*)'"#) {
             e.msg = Said.unrecognized(g[0])
         }

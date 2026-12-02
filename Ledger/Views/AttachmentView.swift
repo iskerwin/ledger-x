@@ -204,6 +204,7 @@ extension Store {
                     }
                     job.uploaded = true
                     try saveAttachmentJob(job)
+                    markWritten(job.path, ledger: ledgerID)
                 } catch let error as GitHubError where error.status == 404 {
                     job.uploaded = false
                 } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
