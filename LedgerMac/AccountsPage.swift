@@ -498,7 +498,7 @@ private struct AccountDetail: View {
         .task(id: AccountKey(ledger: ObjectIdentifier(ledger), account: account, sort: sortOrder, span: mode == .worth ? nil : period.span.map { [$0.0, $0.1] })) {
             await rebuild()
         }
-        .entryTasks($tasks, ledger: ledger, config: config, folder: folder)
+        .entryTasks($tasks, ledger: ledger, config: config, folder: folder, account: account)
         .sheet(isPresented: $checking) { CheckBalanceSheet(ledger: ledger, account: account, folder: folder) }
     }
 

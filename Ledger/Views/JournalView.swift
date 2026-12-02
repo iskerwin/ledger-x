@@ -5,7 +5,9 @@ import LedgerKit
 struct TxDest: Hashable {
     let id: Int
     let key: String
-    init(_ t: Entry) { id = t.id; key = TxDest.key(t) }
+    /// opened from an account's list: amounts there read as they moved in it
+    var account: String? = nil
+    init(_ t: Entry, account: String? = nil) { id = t.id; key = TxDest.key(t); self.account = account }
     static func key(_ t: Entry) -> String { txnKey(t) }
 }
 struct AccountDest: Hashable { let name: String }
@@ -669,9 +671,9 @@ struct JournalView: View {
                     .disabled(t.synthetic)
                 } else {
                     let just = store.justSaved != nil && store.justSaved == normEntryText(t.src)
-                    NavigationLink(value: TxDest(t)) { TxRow(t: t, account: account) }
-                        .zoomSource(TxDest(t), in: zoom)
-                        .entryActions(t)
+                    NavigationLink(value: TxDest(t, account: account)) { TxRow(t: t, account: account) }
+                        .zoomSource(TxDest(t, account: account), in: zoom)
+                        .entryActions(t, account: account)
                         // just saved from the form: the row lights up for a moment, then settles
                         .listRowBackground(just ? Color.jade.soft : nil)
                         .animation(AppMotion.standard, value: just)
@@ -778,7 +780,7 @@ struct TxDetailView: View {
             // screenshots: 编辑源文本 through `push`, as the ⋯ menu does
             .task { if store.demoEnv["LEDGER_EDIT_SOURCE"] != nil { try? await Task.sleep(nanoseconds: 700_000_000); editSource() } }
             .sheet(item: $subDraft) { SubEditSheet(draft: $0) }
-            .sheet(item: $ordering) { DayOrderSheet(date: $0.date, file: $0.file) }
+            .sheet(item: $ordering) { DayOrderSheet(date: $0.date, file: $0.file, account: dest.account) }
             .sheet(item: $linkPick) { LinkPickSheet(pick: $0).pickerSheet() }
             .sheet(item: $recategorizing) { r in
                 AccountPicker(title: LS("分类"), prefixes: [r.from.hasPrefix("Income:") ? "Income:" : "Expenses:"], current: r.from) { to in
@@ -1139,6 +1141,8 @@ struct DayOrderSheet: View {
     @Environment(\.dismiss) private var dismiss
     let date: String
     let file: String
+    /// the account the entry was opened from: amounts as they moved in it, as on that list
+    var account: String? = nil
     @State private var items: [Entry] = []
     @State private var original: [Int] = []
     @State private var saving = false
@@ -1147,7 +1151,9 @@ struct DayOrderSheet: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(items, id: \.id) { t in TxRow(t: t) }
+                    ForEach(items, id: \.id) { t in
+                        TxRow(t: t, account: account).accessibilityElement(children: .contain).accessibilityIdentifier("dayOrder.\(t.payee)")
+                    }
                         .onMove { items.move(fromOffsets: $0, toOffset: $1) }
                 } footer: {
                     Text(LS("拖动右侧把手调整 %@ 这一天的先后，保存后 %@ 里这几笔的位置跟着调整，中间的余额断言等内容不动。改到另一天请在「编辑」里改日期。", date, file))
