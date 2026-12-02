@@ -159,6 +159,8 @@ struct GuideView: View {
                "Open an entry to edit its text, copy it as a new one, record a refund, reorder the day or make it a subscription."),
             tr("退款默认只退商品金额；原交易有银行手续费、而且银行也退回了的，在退款表单打开「同时退回手续费」，手续费退回到当初付它的账户。",
                "A refund takes back the goods only; if the original had a bank fee and the bank refunded it too, turn on Also refund the fee in the refund form, and it goes back to the account that paid it."),
+            tr("可报销的垫付也能退款：钱回到原付款账户，报销应收减少，所在的报销单、备用金和待报销金额随之变小。",
+               "A reimbursable advance can be refunded too: the money goes back to the account that paid it and the reimbursement account goes down, so its claim, petty cash or unclaimed total shrinks with it."),
         ]),
         Topic(symbol: "paperclip", title: tr("附件与票据", "Attachments and statements"), points: [
             tr("交易附件：打开一笔交易 →「附件」→「添加附件」，可拍照、从照片或文件选。照片会转成 JPG；支持 JPG、PNG、HEIC、PDF 等常见格式，其他格式能保存但可能无法在 App 内预览。",

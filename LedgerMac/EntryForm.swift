@@ -156,11 +156,15 @@ struct EntryForm: View {
                             draft.selection = picked(funding: true)
                         })).labelsHidden()
                     }
-                    FieldColumn(title: LS("分类")) {
-                        AccountField(title: LS("分类"), prefixes: [categoryRoot], derived: derived, account: Binding(get: { draft.account }, set: { account in
-                            draft.account = account
-                            draft.selection = picked(category: true)
-                        })).labelsHidden()
+                    if draft.kind == .refund && draft.onReceivable {
+                        FieldColumn(title: LS("报销应收科目")) { Text(accountTitle(ledger, derived.receivable)) }
+                    } else {
+                        FieldColumn(title: LS("分类")) {
+                            AccountField(title: LS("分类"), prefixes: [categoryRoot], derived: derived, account: Binding(get: { draft.account }, set: { account in
+                                draft.account = account
+                                draft.selection = picked(category: true)
+                            })).labelsHidden()
+                        }
                     }
                 }
                 if isPersonal(draft.account) || isPersonal(draft.funding) {
