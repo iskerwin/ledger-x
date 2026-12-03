@@ -20,6 +20,16 @@
       "versions": [
         {
           "version": "1.0.18",
+          "buildVersion": "80.1",
+          "date": "2026-12-03T00:28:48Z",
+          "localizedDescription": "# Ledger X 1.0.18 预览\n\n版本 1.0.18 · 构建 80.1 · fix/mac-conversion-account e6d74c2 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
+          "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa?v=1.0.18-80.1",
+          "size": 12615397,
+          "minOSVersion": "17.0",
+          "sha256": "d0703320cb88c39c92c42d01f785b0ac1a0ea95fb5b2c3629e46c33e12d0b781"
+        },
+        {
+          "version": "1.0.18",
           "buildVersion": "80",
           "date": "2026-12-02T22:52:04Z",
           "localizedDescription": "# Ledger X 1.0.18 开发版\n\n版本 1.0.18 · 构建 80 · main f2b7c1f 。\n\n## 新增\n\n- 可报销的垫付也能退款：手机明细长按「退款」、交易详情的「退款」和 Mac 右键「登记退款…」都对垫付开放。退款回到原付款账户，冲减报销应收，带上原垫付的报销单或备用金链接；报销单、待报销和备用金剩余的金额随之减少，导出的报销单里是一行负数。以前垫付没有退款入口。\n\n## 修复\n\n- Mac 版「调整当天顺序」列出当天的全部交易：以前面板只有几行高，其余要在里面滚动才看得到，像是少了；现在按笔数撑开（太多时可滚动），打开时选中并滚到右键的那一笔。\n- 「调整当天顺序」从某个账户的明细打开时，金额按这个账户显示（如 CNY 账单从 HKD 账户付款显示 HKD），和明细里那一行一致；以前都显示账单币种。手机和 Mac 一样。\n- 换付款账户（转账是换转入账户）时，新账户没有原来的结算币种，就不再沿用旧账户的币种、汇率和实付金额，改按新账户的币种记：港币付款的一笔退款退到人民币微信，以前会写成微信收到港币，现在写人民币；换到同币种的另一个账户，原来的汇率照旧保留。手机的完整表单和快速记账都一样。",
@@ -27,16 +37,6 @@
           "size": 12615394,
           "minOSVersion": "17.0",
           "sha256": "98104ff1b62111a9096da2e40193f17e24ae46aea6f12935fae330463adaeb13"
-        },
-        {
-          "version": "1.0.18",
-          "buildVersion": "79.6",
-          "date": "2026-12-02T15:39:11Z",
-          "localizedDescription": "# Ledger X 1.0.18 预览\n\n版本 1.0.18 · 构建 79.6 · fix/advance-shown 6b546c2 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
-          "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa?v=1.0.18-79.6",
-          "size": 12613462,
-          "minOSVersion": "17.0",
-          "sha256": "619032d53670875b187aa168386551f7c6cc9b9a01988cd16f5cd11356387f47"
         },
         {
           "version": "1.0.17",
@@ -218,10 +218,10 @@
         }
       },
       "version": "1.0.18",
-      "versionDate": "2026-12-02T22:52:04Z",
-      "versionDescription": "# Ledger X 1.0.18 开发版\n\n版本 1.0.18 · 构建 80 · main f2b7c1f 。\n\n## 新增\n\n- 可报销的垫付也能退款：手机明细长按「退款」、交易详情的「退款」和 Mac 右键「登记退款…」都对垫付开放。退款回到原付款账户，冲减报销应收，带上原垫付的报销单或备用金链接；报销单、待报销和备用金剩余的金额随之减少，导出的报销单里是一行负数。以前垫付没有退款入口。\n\n## 修复\n\n- Mac 版「调整当天顺序」列出当天的全部交易：以前面板只有几行高，其余要在里面滚动才看得到，像是少了；现在按笔数撑开（太多时可滚动），打开时选中并滚到右键的那一笔。\n- 「调整当天顺序」从某个账户的明细打开时，金额按这个账户显示（如 CNY 账单从 HKD 账户付款显示 HKD），和明细里那一行一致；以前都显示账单币种。手机和 Mac 一样。\n- 换付款账户（转账是换转入账户）时，新账户没有原来的结算币种，就不再沿用旧账户的币种、汇率和实付金额，改按新账户的币种记：港币付款的一笔退款退到人民币微信，以前会写成微信收到港币，现在写人民币；换到同币种的另一个账户，原来的汇率照旧保留。手机的完整表单和快速记账都一样。",
-      "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa?v=1.0.18-80",
-      "size": 12615394
+      "versionDate": "2026-12-03T00:28:48Z",
+      "versionDescription": "# Ledger X 1.0.18 预览\n\n版本 1.0.18 · 构建 80.1 · fix/mac-conversion-account e6d74c2 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
+      "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa?v=1.0.18-80.1",
+      "size": 12615397
     }
   ],
   "news": []
