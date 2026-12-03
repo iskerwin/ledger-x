@@ -137,7 +137,9 @@ struct EntryForm: View {
                         .labelsHidden()
                     }
                     FieldColumn(title: LS("转入账户")) {
-                        AccountField(title: LS("转入账户"), prefixes: ["Assets:", "Liabilities:"], derived: derived, account: $draft.to).labelsHidden()
+                        AccountField(title: LS("转入账户"), prefixes: ["Assets:", "Liabilities:"], derived: derived, account: Binding(get: { draft.to }, set: { account in
+                            draft = settingConversionAccount(draft, account, ledger, derived)
+                        })).labelsHidden()
                     }
                 }
                 if !draft.to.isEmpty, let other, other != draft.currency {
@@ -152,7 +154,7 @@ struct EntryForm: View {
                 HStack(alignment: .top, spacing: 16) {
                     FieldColumn(title: fundingTitle) {
                         AccountField(title: fundingTitle, prefixes: ["Assets:", "Liabilities:"], derived: derived, account: Binding(get: { draft.funding }, set: { account in
-                            draft.funding = account
+                            draft = settingConversionAccount(draft, account, ledger, derived)
                             draft.selection = picked(funding: true)
                         })).labelsHidden()
                     }
