@@ -468,14 +468,15 @@ struct DayOrderSheet: View {
                         Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
                         Text([line.payee, line.note].filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
                         Spacer()
-                        if let amount = line.amounts.first { Text(amount.text).monospacedDigit().foregroundStyle(amount.tone.color) }
+                        AmountCell(line: line, balance: nil, picked: picked == entry.startLine)
                     }
                 }
                 .onMove { items.move(fromOffsets: $0, toOffset: $1) }
             }
-            // a sheet takes the list's ideal height, which is a few rows: room for the day's entries instead (up to a
-            // screenful; past that it scrolls, with the chosen one brought into view)
-            .frame(minHeight: 180, idealHeight: min(CGFloat(order.entries.count) * 28 + 16, 400))
+            // a sheet takes the list's ideal height, which is a few rows: room for the day's entries instead, a line more
+            // for what another currency's account paid (up to a screenful; past that it scrolls, with the chosen one
+            // brought into view)
+            .frame(minHeight: 180, idealHeight: min(order.entries.reduce(16) { $0 + 28 + 14 * CGFloat(JournalRow($1, ledger, account: account).charged.count) }, 400))
             .onAppear { picked = order.chosen; proxy.scrollTo(order.chosen, anchor: .center) }
             }
             Text(message)
