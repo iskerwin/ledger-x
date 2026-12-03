@@ -628,7 +628,7 @@ struct QuickAddView: View {
         switch p {
         case .funding:
             AccountPicker(title: d.kind == .income ? LS("收款账户") : LS("付款账户"), prefixes: ["Assets:", "Liabilities:"], current: d.funding) { a in
-                store.draft.funding = a; store.draft.edited = nil; pickedFunding = true
+                landConversion(a); store.draft.edited = nil; pickedFunding = true
             }
         case .from:
             AccountPicker(title: LS("转出"), prefixes: ["Assets:", "Liabilities:"], current: d.funding) { a in
@@ -640,8 +640,19 @@ struct QuickAddView: View {
         case .to:
             AccountPicker(title: LS("转入"), prefixes: ["Assets:", "Liabilities:"], current: d.to,
                           hints: d.funding.isEmpty ? [:] : [d.funding: LS("同账户换汇")]) { a in
-                store.draft.to = a; store.draft.edited = nil
+                landConversion(a); store.draft.edited = nil
             }
+        }
+    }
+
+    /// the paying account (a transfer's receiving one) picked: a conversion the new account cannot take goes
+    private func landConversion(_ a: String) {
+        if let L = store.L, let D = store.D {
+            store.draft = settingConversionAccount(store.draft, a, L, D)
+        } else if store.draft.kind == .transfer {
+            store.draft.to = a
+        } else {
+            store.draft.funding = a
         }
     }
 
@@ -777,7 +788,7 @@ struct QuickAddView: View {
         return Menu {
             ForEach(funds, id: \.self) { a in
                 Button {
-                    store.draft.funding = a; store.draft.edited = nil; pickedFunding = true
+                    landConversion(a); store.draft.edited = nil; pickedFunding = true
                 } label: {
                     if a == d.funding { Label(accountTitle(L, a), systemImage: "checkmark") } else { Text(accountTitle(L, a)) }
                 }
