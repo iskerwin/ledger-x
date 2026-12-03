@@ -141,13 +141,15 @@ struct TxRow: View {
             VStack(alignment: .trailing, spacing: AppSpacing.detail) {
                 ForEach(byC.keys.sorted(), id: \.self) { cc in Amount(n: byC[cc]!, c: cc, signed: true, color: true).lineLimit(1) }
             }
-        } else if c.kind == .transfer {
+        } else if c.kind == .transfer && reimbursementLines(t) == nil {
             Text(money(c.amount, c.currency ?? "CNY")).monospacedDigit().amountDigits().foregroundStyle(.secondary).sensitive()
         } else {
             // in the transaction's own currency (as on the receipt), not converted; what the account was
             // charged in another currency underneath, for checking against the bank
-            let own = sums(t.postings.filter { $0.account.hasPrefix("Expenses:") || $0.account.hasPrefix("Income:") }, negate: true)
-            let paid = sums(t.postings.filter { !$0.account.hasPrefix("Expenses:") && !$0.account.hasPrefix("Income:") && !$0.account.hasPrefix("Equity:") }, negate: false)
+            // an advance and its refund by their reimbursement lines, as the spending and the refund they are
+            let whatFor = whatForLines(t)
+            let own = sums(whatFor, negate: true)
+            let paid = sums(t.postings.filter { p in !whatFor.contains { $0 === p } && !p.account.hasPrefix("Equity:") }, negate: false)
                 .filter { p in !own.contains { $0.0 == p.0 } }
             VStack(alignment: .trailing, spacing: AppSpacing.detail) {
                 ForEach(own, id: \.0) { x in Amount(n: x.1, c: x.0, signed: true, color: true) }
