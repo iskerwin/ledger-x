@@ -19,6 +19,16 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "1.0.19",
+          "buildVersion": "82",
+          "date": "2026-12-04T16:30:04Z",
+          "localizedDescription": "# Ledger X 1.0.19 开发版\n\n版本 1.0.19 · 构建 82 · main e14a18a 。\n\n## 修复\n\n- 余额核对的日期和信用卡账单对齐：账单日 / 核对日是账单包含的最后一天，账单日结束后的第二天才提示核对，写入第二天的余额断言，即账单日日终的余额。以前在账单日当天写当天的断言，Beancount 在当天开始时检查，账单日当天的交易（如信用卡当天的利息）没算进去，断言金额与信用卡页的本期应还对不上。以前按旧日期写的当期断言不算数，这一期会再提示核对一次；月末核对的账户把核对日设为 31（按当月最后一天算）。",
+          "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa?v=1.0.19-82",
+          "size": 12618432,
+          "minOSVersion": "17.0",
+          "sha256": "666853a219e993dbd2f2ab315dac2ee90268d428f853e8e2dc1597338e1be61b"
+        },
+        {
           "version": "1.0.18",
           "buildVersion": "81.1",
           "date": "2026-12-03T19:34:21Z",
@@ -27,16 +37,6 @@
           "size": 12618441,
           "minOSVersion": "17.0",
           "sha256": "9a7fc606458f712d660c9681e1dc1b48037b6408e4a4e836c094ad78fc48bb5a"
-        },
-        {
-          "version": "1.0.18",
-          "buildVersion": "81",
-          "date": "2026-12-03T14:36:03Z",
-          "localizedDescription": "# Ledger X 1.0.18 开发版\n\n版本 1.0.18 · 构建 81 · main c131ea1 。\n\n## 修复\n\n- 「调整当天顺序」从某个账户的明细打开时，金额按这个账户显示（如 CNY 账单从 HKD 账户付款显示 HKD），和明细里那一行一致；以前都显示账单币种。手机和 Mac 一样；Mac 也像明细一样在下面写出另一种货币的扣款金额。\n- 换付款账户（转账是换转入账户）时，新账户没有原来的结算币种，就不再沿用旧账户的币种、汇率和实付金额，改按新账户的币种记：港币付款的一笔退款退到人民币微信，以前会写成微信收到港币，现在写人民币；换到同币种的另一个账户，原来的汇率照旧保留。手机、Mac 的完整表单和快速记账都一样。\n\n## 改进\n\n- 明细、调整当天顺序和概览里的报销垫付按支出显示（红色负数），垫付的退款按退款显示（绿色正数），金额用账单币种，另一种货币扣款时扣款金额写在下面；以前和转账一样是灰色、不带正负号。报表照旧不把垫付算作个人支出，账户明细照旧按账户的实际进出显示。手机和 Mac 一样。",
-          "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa?v=1.0.18-81",
-          "size": 12616883,
-          "minOSVersion": "17.0",
-          "sha256": "21f0a8464d6fca0caa30f2a40081519db4c4f1e04f842f968fc19a020e77944e"
         },
         {
           "version": "1.0.18",
@@ -227,11 +227,11 @@
           "NSPhotoLibraryUsageDescription": "选择票据照片作为交易附件"
         }
       },
-      "version": "1.0.18",
-      "versionDate": "2026-12-03T19:34:21Z",
-      "versionDescription": "# Ledger X 1.0.18 预览\n\n版本 1.0.18 · 构建 81.1 · fix/statement-day-reconcile 39e2e18 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
-      "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa?v=1.0.18-81.1",
-      "size": 12618441
+      "version": "1.0.19",
+      "versionDate": "2026-12-04T16:30:04Z",
+      "versionDescription": "# Ledger X 1.0.19 开发版\n\n版本 1.0.19 · 构建 82 · main e14a18a 。\n\n## 修复\n\n- 余额核对的日期和信用卡账单对齐：账单日 / 核对日是账单包含的最后一天，账单日结束后的第二天才提示核对，写入第二天的余额断言，即账单日日终的余额。以前在账单日当天写当天的断言，Beancount 在当天开始时检查，账单日当天的交易（如信用卡当天的利息）没算进去，断言金额与信用卡页的本期应还对不上。以前按旧日期写的当期断言不算数，这一期会再提示核对一次；月末核对的账户把核对日设为 31（按当月最后一天算）。",
+      "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa?v=1.0.19-82",
+      "size": 12618432
     }
   ],
   "news": []
