@@ -151,15 +151,17 @@ final class AttachmentUploadTests: XCTestCase {
         await store.refresh()
         XCTAssertTrue(store.attachmentTakenPaths().contains(base + ".jpg"))
         XCTAssertTrue(store.attachmentTakenPaths().contains(base + "_1.jpg"))
+        // shown but never made key, and the name typed without a keyboard: the sheet is all this checks. Making the window
+        // key and the field first responder waited on the simulator's keyboard service, which once held the main
+        // thread past the wait below in a full run.
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
         let controller = UIHostingController(rootView: AttachmentPathSheet(
             entry: entry, data: Data([1]), ext: "jpg", ledgerID: store.cfg.id,
             existingPaths: store.attachmentTakenPaths()).environment(store))
         window.rootViewController = controller
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        window.isHidden = false
+        defer { window.isHidden = true }
         // Fulfilled by the UI lifecycle, without a fixed sleep.
         let probe = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             self.textField(in: controller.view) != nil
@@ -167,10 +169,8 @@ final class AttachmentUploadTests: XCTestCase {
         await fulfillment(of: [probe], timeout: 10)
         let field = try XCTUnwrap(textField(in: controller.view))
         XCTAssertEqual(field.text, "receipts_20261019_2")
-        field.becomeFirstResponder()
-        field.selectAll(nil)
-        field.insertText("my_receipt")
-        field.resignFirstResponder()
+        field.text = "my_receipt"
+        field.sendActions(for: .editingChanged)
         try await store.backend.writeData(base + "_2.jpg", data: Data([2]), message: "test refresh")
         await store.refresh()
         let retained = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
