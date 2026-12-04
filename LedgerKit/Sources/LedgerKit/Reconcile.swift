@@ -1,27 +1,29 @@
 import Foundation
 
-/// An account to check against the bank: it has a statement / check day (`statement_day`), that day has
-/// come, and no balance assertion covers it yet. Accounts without the day are never checked.
-/// The assertion is dated the day itself — Beancount checks it at the start of the day, i.e. the balance
-/// the previous day ended with — so it is never in the future, and entries recorded on or after the day
-/// can't break it; only changes to earlier days can.
+/// An account to check against the bank: it has a statement / check day (`statement_day`), that day is over,
+/// and no balance assertion covers it yet. Accounts without the day are never checked.
+/// The statement day is the last day of the period, included, as for card bills (`cardCycles`): the balance
+/// checked is the one the day ended with. Beancount checks an assertion at the start of its date, so it is
+/// dated the next day; it comes up once that day has come, never in the future, and entries recorded after
+/// the statement day can't break it; only changes to the period can.
 /// The bank app shows the balance as it is now, so that is what gets compared: with the ledger's balance
-/// up to today. When they agree, the ledger's balance at the start of the day is what is asserted.
+/// up to today. When they agree, the ledger's balance at the end of the statement day is what is asserted.
 public struct ReconcileDue: Identifiable, Equatable {
     public let account: String
     public let currency: String
-    /// the statement / check day, also the assertion's date
+    /// the statement / check day: the last day of the period
     public let day: String
-    /// the ledger's balance at the start of `day`: the amount asserted
+    /// the ledger's balance at the end of `day`: the amount asserted
     public let ledger: Double
     /// the ledger's balance now (entries up to today), to compare with the bank app
     public let now: Double
-    /// entries on this account from `day` up to today, and their sum
+    /// entries on this account after `day` up to today, and their sum
     public let since: Int
     public let sinceTotal: Double
     /// the latest earlier assertion of this account and currency
     public let lastChecked: String?
-    public var date: String { day }
+    /// the assertion's date: the day after `day`, whose start is the end of `day`
+    public var date: String { Day.shift(day, 1) }
     public var id: String { account + "|" + currency }
 }
 
@@ -42,7 +44,8 @@ public func reconcileDue(_ L: Ledger, today: String = Day.today()) -> [Reconcile
     var days: [String: String] = [:]
     for (name, account) in accounts {
         guard let day = metaInt(account.meta[statementDayKey]), day >= 1, day <= 31 else { continue }
-        let date = statementOn(orBefore: today, day: day)
+        // the latest statement day that is over: its assertion is dated the day after, at most today
+        let date = statementOn(orBefore: Day.shift(today, -1), day: day)
         if let opened = account.open, opened >= date { continue }
         days[name] = date
     }
@@ -59,7 +62,7 @@ public func reconcileDue(_ L: Ledger, today: String = Day.today()) -> [Reconcile
             var value = totals[posting.account]?[currency] ?? Totals()
             let units = posting.units ?? 0
             value.now += units
-            if transaction.date < day { value.start += units }
+            if transaction.date <= day { value.start += units }
             else {
                 value.sinceTotal += units
                 if counted.insert(posting.account + "|" + currency).inserted { value.count += 1 }
@@ -77,7 +80,7 @@ public func reconcileDue(_ L: Ledger, today: String = Day.today()) -> [Reconcile
         if currencies.isEmpty { currencies = [L.base] }
         for currency in currencies {
             let mine = (assertions[name] ?? []).filter { $0.currency == currency }
-            if mine.contains(where: { $0.date >= day }) { continue }
+            if mine.contains(where: { $0.date > day }) { continue }
             let value = totals[name]?[currency] ?? Totals()
             let start = rounded(value.start), now = rounded(value.now)
             if abs(start) < 0.005 && abs(now) < 0.005 && mine.isEmpty && currencies.count > 1 { continue }
@@ -89,12 +92,13 @@ public func reconcileDue(_ L: Ledger, today: String = Day.today()) -> [Reconcile
     return out
 }
 
-/// the next statement / check day (today or later) of every account that has one
+/// the next day (today or later) on which each account with a statement / check day comes up for a check:
+/// the day after its statement day
 public func nextCheckDays(_ L: Ledger, today: String = Day.today()) -> [(account: String, day: String)] {
     L.accounts.sorted(by: { $0.key < $1.key }).compactMap { name, acc in
         guard name.hasPrefix("Assets:") || name.hasPrefix("Liabilities:"), acc.close == nil || acc.close! > today,
               let sd = metaInt(acc.meta[statementDayKey]), sd >= 1, sd <= 31 else { return nil }
-        return (name, statementOn(orAfter: today, day: sd))
+        return (name, Day.shift(statementOn(orAfter: Day.shift(today, -1), day: sd), 1))
     }
 }
 

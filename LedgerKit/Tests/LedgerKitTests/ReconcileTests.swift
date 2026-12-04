@@ -1,7 +1,7 @@
 import XCTest
 @testable import LedgerKit
 
-/// accounts with a statement / check day come up for a check once the day has passed
+/// accounts with a statement / check day come up for a check the day after it
 final class ReconcileTests: XCTestCase {
     private func ledger(_ text: String) -> Ledger { loadLedger(root: "main.bean") { _ in text } }
 
@@ -42,44 +42,77 @@ final class ReconcileTests: XCTestCase {
     func testDue() {
         let L = ledger(base)
         let due = reconcileDue(L, today: "2026-10-12")
-        // only accounts with a day; the card's day (15th) last came on 09-15, before any spending
+        // only accounts with a day; the card's day (15th) last ended on 09-15, before any spending
         XCTAssertEqual(due.map { $0.account }, ["Assets:Bank:BOC", "Liabilities:CreditCard:CMB"])
         let boc = due[0]
         XCTAssertEqual(boc.day, "2026-10-10")
-        XCTAssertEqual(boc.date, "2026-10-10")
-        XCTAssertEqual(boc.ledger, 480)     // start of the 10th: the 10th's dinner and later are after it
+        XCTAssertEqual(boc.date, "2026-10-11")
+        XCTAssertEqual(boc.ledger, 450)     // end of the 10th: the 10th's dinner is in, the 11th's coffee is after it
         XCTAssertEqual(boc.now, 435)        // what the bank app should show today
-        XCTAssertEqual(boc.since, 2)
-        XCTAssertEqual(boc.sinceTotal, -45)
+        XCTAssertEqual(boc.since, 1)
+        XCTAssertEqual(boc.sinceTotal, -15)
         XCTAssertEqual(due[1].day, "2026-09-15")
+        XCTAssertEqual(due[1].date, "2026-09-16")
         XCTAssertEqual(due[1].ledger, 0)
         XCTAssertEqual(due[1].now, -88)
         XCTAssertNil(boc.lastChecked)
     }
 
-    func testDueOnTheDayItself() {
-        // the day's assertion checks the balance the previous day ended with: final by the morning
-        let due = reconcileDue(ledger(base), today: "2026-10-10").first { $0.account == "Assets:Bank:BOC" }
-        XCTAssertEqual(due?.day, "2026-10-10")
-        XCTAssertEqual(due?.ledger, 480)
+    func testDueTheDayAfter() {
+        // the statement day's own entries still count towards it: it comes up once the day is over
+        let onTheDay = reconcileDue(ledger(base), today: "2026-10-10").first { $0.account == "Assets:Bank:BOC" }
+        XCTAssertEqual(onTheDay?.day, "2026-09-10")
+        let after = reconcileDue(ledger(base), today: "2026-10-11").first { $0.account == "Assets:Bank:BOC" }
+        XCTAssertEqual(after?.day, "2026-10-10")
+        XCTAssertEqual(after?.date, "2026-10-11")
+        XCTAssertEqual(after?.ledger, 450)
         // never in the future
         for t in ["2026-10-09", "2026-10-10", "2026-10-11", "2026-10-31", "2026-11-01"] {
             XCTAssertTrue(reconcileDue(ledger(base), today: t).allSatisfy { $0.date <= t }, t)
         }
     }
 
+    func testStatementDayEntryMatchesCardBill() {
+        // interest charged on the statement day is on that bill: the assertion holds it, as the card's bill does
+        let L = ledger(base + "2026-10-15 * \"Interest\"\n  Expenses:Food  12.34 CNY\n  Liabilities:CreditCard:CMB\n")
+        let due = reconcileDue(L, today: "2026-10-16").first { $0.account == "Liabilities:CreditCard:CMB" }
+        XCTAssertEqual(due?.day, "2026-10-15")
+        XCTAssertEqual(due?.date, "2026-10-16")
+        XCTAssertEqual(due?.ledger, -100.34)
+        let bill = cardCycles(L, today: "2026-10-16").first { $0.account == "Liabilities:CreditCard:CMB" }
+        XCTAssertEqual(bill?.statement, due?.day)
+        XCTAssertEqual(bill?.statementAmount ?? 0, -(due?.ledger ?? 0), accuracy: 0.001)
+        let checked = ledger(base + "2026-10-15 * \"Interest\"\n  Expenses:Food  12.34 CNY\n  Liabilities:CreditCard:CMB\n"
+                             + balanceLine(due!.date, due!.account, due!.ledger, due!.currency) + "\n")
+        XCTAssertTrue(checked.balanceResults.allSatisfy { $0.ok })
+    }
+
+    func testNextCheckDays() {
+        func next(_ today: String) -> String? { nextCheckDays(ledger(base), today: today).first { $0.account == "Assets:Bank:BOC" }?.day }
+        XCTAssertEqual(next("2026-10-10"), "2026-10-11")
+        XCTAssertEqual(next("2026-10-11"), "2026-10-11")
+        XCTAssertEqual(next("2026-10-12"), "2026-11-11")
+    }
+
     func testCheckedOnce() {
         // the check's assertion (or any later one) settles it until the next day comes round
-        let checked = ledger(base + "2026-10-10 balance Assets:Bank:BOC 480.00 CNY\n")
+        let checked = ledger(base + "2026-10-11 balance Assets:Bank:BOC 450.00 CNY\n")
         XCTAssertTrue(checked.balanceResults.allSatisfy { $0.ok })
         XCTAssertFalse(reconcileDue(checked, today: "2026-10-20").contains { $0.account == "Assets:Bank:BOC" })
-        let next = reconcileDue(checked, today: "2026-11-10").first { $0.account == "Assets:Bank:BOC" }
+        XCTAssertFalse(reconcileDue(checked, today: "2026-11-10").contains { $0.account == "Assets:Bank:BOC" })
+        let next = reconcileDue(checked, today: "2026-11-11").first { $0.account == "Assets:Bank:BOC" }
         XCTAssertEqual(next?.day, "2026-11-10")
-        XCTAssertEqual(next?.lastChecked, "2026-10-10")
+        XCTAssertEqual(next?.lastChecked, "2026-10-11")
         XCTAssertEqual(next?.ledger, 435)
         let line = balanceLine(next!.date, next!.account, next!.ledger, next!.currency)
-        XCTAssertTrue(line.hasPrefix("2026-11-10 balance Assets:Bank:BOC"), line)
+        XCTAssertTrue(line.hasPrefix("2026-11-11 balance Assets:Bank:BOC"), line)
         XCTAssertTrue(line.hasSuffix("435.00 CNY"), line)
+    }
+
+    func testStatementDayAssertionNoLongerCovers() {
+        // one written on the statement day itself, under the old rule, holds the day before's balance
+        let old = ledger(base + "2026-10-10 balance Assets:Bank:BOC 480.00 CNY\n")
+        XCTAssertEqual(reconcileDue(old, today: "2026-10-12").first { $0.account == "Assets:Bank:BOC" }?.day, "2026-10-10")
     }
 
     func testFutureEntriesLeftOut() {
@@ -101,9 +134,9 @@ final class ReconcileTests: XCTestCase {
         """)
         for row in reconcileDue(L, today: "2026-10-12") {
             XCTAssertEqual(row.now, balance(L, account: row.account, currency: row.currency, endOf: "2026-10-12"))
-            XCTAssertEqual(row.ledger, balance(L, account: row.account, currency: row.currency, endOf: Day.shift(row.day, -1)))
+            XCTAssertEqual(row.ledger, balance(L, account: row.account, currency: row.currency, endOf: row.day))
             let transactions = L.txns.filter { t in
-                t.date >= row.day && t.date <= "2026-10-12" && t.postings.contains { $0.account == row.account && $0.currency == row.currency }
+                t.date > row.day && t.date <= "2026-10-12" && t.postings.contains { $0.account == row.account && $0.currency == row.currency }
             }
             XCTAssertEqual(row.since, transactions.count)
         }

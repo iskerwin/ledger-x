@@ -1778,7 +1778,7 @@
  "记账偏好": "Recording",
  "设备密码": "Passcode",
  "设置": "Settings",
- "设置了账单日或核对日的账户，每月这一天提醒对照银行核对余额，一致后写入当天的余额断言；不设置则不核对。股票、基金等按份额记账的账户不适合设置。": "Accounts with a statement or check day are reconciled against the bank on that day each month, writing that day's balance assertion once they match; without one, they aren't checked. Not suited to stock or fund accounts kept in units.",
+ "账单日、核对日是账单包含的最后一天：第二天提醒对照银行核对余额，一致后写入这一天日终的余额断言；不设置则不核对。股票、基金等按份额记账的账户不适合设置。": "A statement or check day is the last day a statement covers: the next day you're reminded to check the balance against the bank, and once they match, an assertion of that day's closing balance is written; without one, the account isn't checked. Not suited to stock or fund accounts kept in units.",
  "设置保存在仓库根目录的 %@ 中，换手机或多台设备共用同一套规则。修改后需保存才会生效；整理按已保存的规则进行。": "Saved in %@ at the repository root, shared by every device. Changes apply once saved; reorganizing uses the saved rules.",
  "设置保存在仓库根目录的 %@ 中，换手机或多台设备共用同一套规则。目前仓库中还没有这个文件，保存后才会生效。": "Saved in %@ at the repository root, shared by every device. The file isn't in the repository yet; the settings apply once saved.",
  "设置已移入 %@，各设备共用": "Settings moved into %@, shared by every device",
