@@ -299,6 +299,7 @@ final class AdzukiEditTests: XCTestCase {
             let from = Self.accounts.randomElement(using: &d)!, to = ["Assets:New", "Assets:$1\\N", "", "Assets:Bank"].randomElement(using: &d)!
             let payee = Self.payees.randomElement(using: &d)!, payee2 = Self.payees.randomElement(using: &d)!
             var op = Op(kind: .balance, path: "x")
+            // every balance op names its account; without one the old search took any line with two spaces after "balance"
             op.line = "2026-02-03 balance Assets:Bank 9 CNY"; op.date = date; op.account = from.isEmpty ? "Income:None" : from
             op.currency = ["CNY", "USD", nil].randomElement(using: &d)!; op.replace = [true, false, nil].randomElement(using: &d)!
             op.header = [ls.randomElement(using: &d), nil].randomElement(using: &d)!; op.headerLine = at
