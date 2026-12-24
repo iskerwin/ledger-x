@@ -178,6 +178,8 @@ public struct Draft: Codable, Equatable {
     public var selection: DraftSelection? = nil
     /// 分录 / 文本 left before it was a whole entry, kept as it was for the way back (see `settingAside`)
     public var setAside: [Draft]? = nil
+    /// the category picked before 可报销 was switched on: hidden then and not written, back when it is switched off
+    public var categoryAside: String? = nil
     public var kind: DraftKind = .expense
     public var date = Day.today()
     public var payee = ""
@@ -234,6 +236,27 @@ public struct Draft: Codable, Equatable {
     /// a refund of an expense that had a bank fee: that fee, which can be taken back with it (off unless chosen)
     public var refundFee: RefundFee? = nil
     public init() {}
+}
+
+extension Draft {
+    /// on the reimbursement account instead of a category: an advance (可报销), or a refund of one
+    public var onReceivable: Bool { reimb && (kind == .expense || kind == .refund) }
+
+    /// 可报销 on or off. While on, the form shows the reimbursement account instead of the category, so a category
+    /// picked or filled in before is put aside rather than written as the advance's 支出类型 (`category:`); switched
+    /// off, it comes back. An advance opened for editing keeps the 支出类型 it was saved with.
+    public mutating func setReimbursable(_ on: Bool) {
+        guard on != reimb else { return }
+        reimb = on
+        if on {
+            categoryAside = account.isEmpty ? nil : account
+            account = ""
+        } else {
+            if account.isEmpty, let c = categoryAside { account = c }
+            categoryAside = nil
+        }
+        edited = nil
+    }
 }
 
 /// The bank fee of the expense a refund takes back, in the currency the account was charged. Merchants seldom
@@ -348,6 +371,18 @@ public func newDraft(_ kind: DraftKind = .expense, _ D: Derived, defaultFunding:
     let own = D.acctCcy[funding] ?? defaultCurrency ?? "CNY"
     d.currency = kind == .transfer || kind == .multi ? own : defaultCurrency ?? own
     d.rows = [DraftRow(), DraftRow(account: funding, currency: own)]
+    return d
+}
+
+/// the next entry after `saved`, from `fresh`: the same day and paying account; a transfer's currency is the account's,
+/// any other keeps the bill's currency just used (a CNY bill paid from an HKD card stays CNY)
+public func continuingDraft(_ fresh: Draft, after saved: Draft, _ D: Derived) -> Draft {
+    var d = fresh
+    d.date = saved.date
+    guard !saved.funding.isEmpty else { return d }
+    d.funding = saved.funding
+    let followsAccount = [.transfer, .multi].contains(d.kind) || [.transfer, .multi].contains(saved.kind)
+    d.currency = followsAccount ? D.acctCcy[saved.funding] ?? d.currency : saved.currency
     return d
 }
 
@@ -484,12 +519,12 @@ func draftTx0(_ d: Draft, _ L: Ledger, _ D: Derived) -> TxDraft? {
         }
         return tx
     }
-    guard (d.kind == .expense && d.reimb || !d.account.isEmpty), !d.funding.isEmpty else { return nil }
+    guard (d.onReceivable || !d.account.isEmpty), !d.funding.isEmpty else { return nil }
     for e in d.events where !tx.tags.contains(e) { tx.tags.append(e) }
     let sgn: Double = d.kind == .expense ? 1 : -1 // income & refund reduce the category
     let fc = conversionCurrency(d, L, D) ?? d.currency
     var catAccount = d.account
-    if d.kind == .expense && d.reimb {
+    if d.onReceivable {
         catAccount = D.receivable
         if !tx.tags.contains("reimbursed") { tx.tags.append("reimbursed") }
     }
@@ -618,7 +653,7 @@ public func draftIssue(_ d: Draft, _ L: Ledger, _ D: Derived) -> DraftIssue? {
         }
         return nil
     }
-    if d.account.isEmpty && !(d.kind == .expense && d.reimb) {
+    if d.account.isEmpty && !d.onReceivable {
         return DraftIssue(.category, d.kind == .income ? tr("请选择收入科目", "Choose an income category") : tr("请选择支出科目", "Choose an expense category"))
     }
     if d.funding.isEmpty {
@@ -1220,9 +1255,10 @@ public func draftFromTxn(_ t: Entry, kind: DraftKind? = nil, _ L: Ledger, _ D: D
     let c = classify(t, L)
     // an advance to be reimbursed has no category (reimbursements account ← bank) but is an expense paid for
     // someone, not a transfer
-    let advance = c.kind == .transfer && t.postings.contains { $0.account == D.receivable && ($0.units ?? 0) > 0 }
+    let advance = isAdvance(t, receivable: D.receivable)
+    let advanceRefund = isAdvanceRefund(t, receivable: D.receivable)
     var d = newDraft(kind ?? .expense, D, defaultFunding: defaultFunding)
-    d.kind = kind ?? (advance ? .expense : c.kind == .refund ? .refund : c.kind == .income ? .income : c.kind == .transfer ? .transfer : .expense)
+    d.kind = kind ?? (advance ? .expense : advanceRefund || c.kind == .refund ? .refund : c.kind == .income ? .income : c.kind == .transfer ? .transfer : .expense)
     d.payee = t.payee; d.narration = t.narration
     let combo = isComboPayment(t)
     let cat = combo ? t.postings.first { ($0.units ?? 0) > 0 }
@@ -1344,9 +1380,33 @@ public func isValidLink(_ l: String) -> Bool {
     l.range(of: #"^[A-Za-z0-9][A-Za-z0-9\-_/.]*$"#, options: .regularExpression) != nil
 }
 
+/// an advance to be reimbursed: the reimbursement account ← the money that paid it, no category
+public func isAdvance(_ t: Entry, receivable: String) -> Bool {
+    !t.tags.contains("refund") && !t.postings.contains { $0.account.hasPrefix("Expenses:") || $0.account.hasPrefix("Income:") }
+        && t.postings.contains { $0.account == receivable && ($0.units ?? 0) > 0 }
+}
+
+/// the refund of an advance: the money back, and the reimbursement account down by as much (#refund)
+public func isAdvanceRefund(_ t: Entry, receivable: String) -> Bool {
+    t.tags.contains("refund") && !t.postings.contains { $0.account.hasPrefix("Expenses:") || $0.account.hasPrefix("Income:") }
+        && t.postings.contains { $0.account == receivable && ($0.units ?? 0) < 0 }
+}
+
+/// 退款 is offered for spending and for an advance to be reimbursed
+public func refundable(_ t: Entry, _ L: Ledger, receivable: String) -> Bool {
+    t.type == .txn && !t.synthetic && (classify(t, L).kind == .expense || isAdvance(t, receivable: receivable))
+}
+
+/// A refund of `t`. Of an advance, the reimbursement account goes down by what came back, in the same
+/// reimbursement or petty cash, so what is claimed is what was paid in the end.
 public func refundDraft(_ t: Entry, _ L: Ledger, _ D: Derived, defaultFunding: String?) -> Draft {
     var d = draftFromTxn(t, kind: .refund, L, D, defaultFunding: defaultFunding)
-    d.kind = .refund; d.date = Day.today(); d.reimb = false
+    d.kind = .refund; d.date = Day.today()
+    d.reimb = isAdvance(t, receivable: D.receivable)
+    if d.reimb {
+        d.account = ""; d.voucher = ""
+        d.keepLinks = t.links.filter { $0.hasPrefix("reimburse") || isFloatLink($0) }
+    }
     // the expense's fee, offered to take back too when it was charged in the paying account's own currency
     if var fee = expenseFeeDraft(t, L, D), (evalAmount(fee.transferFee ?? "") ?? 0) > 0 {
         fee.kind = .expense
@@ -1397,6 +1457,21 @@ public func refundLinkOp(_ original: RefundOf, savedText: String) -> Op? {
 /// the three numbers of a payment in another currency; any two give the third
 public enum RatePart: String, CaseIterable, Hashable { case amount, rate, converted }
 
+/// amount × rate = converted: two filled in give the third. The bill's amount, from the form, stays as it is while it
+/// is filled in: typing what was charged works out the rate, typing the rate works out what was charged. Without an
+/// amount (or once it is worked out itself), the two typed last give the third.
+public struct RateParts: Equatable {
+    public private(set) var recent: [RatePart]
+    /// `given`: the rate or converted amount the sheet starts with
+    public init(given: RatePart = .rate) { recent = [.amount, given == .amount ? .rate : given] }
+    public var computed: RatePart { RatePart.allCases.first { !recent.contains($0) } ?? .converted }
+    /// typed into `p`; `amountGiven`: the amount field holds a number
+    public mutating func typed(_ p: RatePart, amountGiven: Bool) {
+        if p != .amount && amountGiven && recent.contains(.amount) { recent = [p, .amount] }
+        else if recent.first != p { recent = [p] + recent.filter { $0 != p }.prefix(1) }
+    }
+}
+
 /// the part not filled in, from the other two: an amount to the cent, a rate as it comes
 public func solveRate(_ missing: RatePart, amount: Double?, rate: Double?, converted: Double?) -> Double? {
     switch missing {
@@ -1441,6 +1516,19 @@ public func draftRate(_ d: Draft) -> Double? {
 /// the draft with the conversion filled in. A rate typed in (and the amount charged worked out from it) is
 /// written as it is (`@ 1.17912 HKD`); otherwise the amount charged is (`@@`, or the per-unit price it
 /// comes to). A transfer takes the amount received.
+/// The account the conversion lands in (the paying account; a transfer's receiving one) is now `a`. A conversion into a
+/// currency `a` does not hold belonged to the old account: it goes, and the entry is written in `a`'s own currency.
+public func settingConversionAccount(_ d: Draft, _ a: String, _ L: Ledger, _ D: Derived) -> Draft {
+    var x = d
+    let before = conversionCurrency(d, L, D)
+    if x.kind == .transfer { x.to = a } else { x.funding = a }
+    if let c = x.targetCurrency, !accountTakes(a, c, L) { x.targetCurrency = nil }
+    guard conversionCurrency(x, L, D) != before else { return x }
+    x.targetCurrency = nil; x.fxRate = nil
+    if x.kind == .transfer { x.toAmount = "" } else { x.paid = ""; x.rate = ""; x.byRate = false }
+    return x
+}
+
 public func setConversion(_ d: inout Draft, amount: String, rate: String, converted: String, computed: RatePart) {
     d.amount = amount
     if d.kind == .transfer {

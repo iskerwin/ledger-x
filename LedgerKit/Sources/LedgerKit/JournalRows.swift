@@ -54,17 +54,19 @@ public struct JournalRow: Identifiable, Sendable {
         let shown = classify(t, L)
         amount = shown.amount
         kind = shown.kind
-        let own = sums(t.postings.filter(isCategory), negate: true)
+        let advance = reimbursementLines(t)
+        let whatFor = advance ?? t.postings.filter(isCategory)
+        let own = sums(whatFor, negate: true)
         if let account {
             amounts = sums(t.postings.filter { $0.account == account || $0.account.hasPrefix(account + ":") }, negate: false).map(signed)
             charged = []
-        } else if shown.kind == .transfer {
+        } else if shown.kind == .transfer && advance == nil {
             amounts = [ShownAmount(amount: shown.amount, currency: shown.currency ?? L.base, tone: .neutral)]
             charged = []
         } else {
             let moved = transferWithFee(t).map { [ShownAmount(amount: $0.amount, currency: $0.currency, tone: .neutral)] } ?? []
             amounts = moved + own.map(signed)
-            charged = sums(t.postings.filter { !isCategory($0) && !$0.account.hasPrefix("Equity:") }, negate: false)
+            charged = sums(t.postings.filter { p in !whatFor.contains { $0 === p } && !p.account.hasPrefix("Equity:") }, negate: false)
                 .filter { paid in !own.contains { $0.0 == paid.0 } }
                 .map { ShownAmount(amount: $0.1, currency: $0.0, tone: .neutral) }
         }
@@ -151,6 +153,21 @@ extension Entry {
 }
 
 private func isCategory(_ p: Posting) -> Bool { p.account.hasPrefix("Expenses:") || p.account.hasPrefix("Income:") }
+
+/// An advance to be reimbursed (#reimbursed) and the refund of one (#refund) have no category. A list shows them by
+/// their reimbursement account lines, as the spending and the refund they are (in the bill's currency, red / green),
+/// not as money moving between accounts; what they count as in reports doesn't change. nil for anything else.
+public func reimbursementLines(_ t: Entry) -> [Posting]? {
+    guard !t.postings.contains(where: isCategory) else { return nil }
+    let lines = t.postings.filter { $0.account.hasPrefix("Assets:Receivable") && !isSalaryClearing($0.account) && !isPersonal($0.account) }
+    guard !lines.isEmpty else { return nil }
+    let total = lines.reduce(0.0) { $0 + ($1.units ?? 0) }
+    if t.tags.contains("refund") { return total < 0 ? lines : nil }
+    return t.tags.contains("reimbursed") && total > 0 ? lines : nil
+}
+
+/// what a list shows an entry's amount by: its category lines, or an advance's (and its refund's) reimbursement lines
+public func whatForLines(_ t: Entry) -> [Posting] { reimbursementLines(t) ?? t.postings.filter(isCategory) }
 
 private func signed(_ amount: (String, Double)) -> ShownAmount {
     ShownAmount(amount: amount.1, currency: amount.0, tone: amount.1 < 0 ? .loss : .gain)

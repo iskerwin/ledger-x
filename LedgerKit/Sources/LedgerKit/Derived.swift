@@ -429,7 +429,8 @@ public final class Derived: @unchecked Sendable {
                 for p in t.postings where p.account == receivable {
                     guard let u = p.units else { continue }
                     if fIn[l] == nil && fOut[l] == nil { fOrder.append(l) }
-                    if u < 0 { fIn[l, default: 0] -= u; if fD[l] == nil { fD[l] = t.date } } else { fOut[l, default: 0] += u }
+                    // a refund of an advance gives back what it used
+                    if u < 0 && !t.tags.contains("refund") { fIn[l, default: 0] -= u; if fD[l] == nil { fD[l] = t.date } } else { fOut[l, default: 0] += u }
                     fC[l] = p.currency ?? L.base
                 }
             }

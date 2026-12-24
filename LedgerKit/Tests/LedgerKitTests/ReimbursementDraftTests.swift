@@ -64,6 +64,34 @@ final class ReimbursementDraftTests: XCTestCase {
         XCTAssertTrue(sameTxn(t, ledger(prefix + draftText(back, after, derived)).txns.last!))
     }
 
+    func testCategoryPickedBeforeSwitchingOnIsNotWritten() {
+        let L = ledger(base + "2026-01-01 open Expenses:Travel CNY\n"), D = Derived(L)
+        var d = draft(); d.reimb = false; d.account = "Expenses:Travel"
+        d.setReimbursable(true)
+        XCTAssertEqual(d.account, "")
+        let text = draftText(d, L, D)
+        XCTAssertTrue(text.contains(D.receivable))
+        XCTAssertFalse(text.contains("category:"))
+        XCTAssertFalse(text.contains("Expenses:"))
+        d.setReimbursable(false)
+        XCTAssertEqual(d.account, "Expenses:Travel")
+        XCTAssertNil(d.categoryAside)
+    }
+
+    func testPayeeFilledAfterSwitchingOnLeavesNoCategory() {
+        let L = ledger(base + """
+        2026-01-01 open Expenses:Travel CNY
+        2026-10-01 * "Demo supplier" "Taxi"
+          Expenses:Travel  25.00 CNY
+          Assets:Bank:Demo  -25.00 CNY
+
+        """), D = Derived(L)
+        var d = draft(); d.payee = ""
+        d = applyingPayee(d, name: "Demo supplier", D)
+        XCTAssertEqual(d.account, "")
+        XCTAssertFalse(draftText(d, L, D).contains("category:"))
+    }
+
     func testExistingCategorySurvivesEditing() throws {
         let L = ledger(base + """
         2026-01-01 open Expenses:Travel CNY
@@ -99,5 +127,68 @@ final class ReimbursementDraftTests: XCTestCase {
         d.reimb = true; d.funding = ""
         XCTAssertEqual(draftIssue(d, L, D)?.field, .funding)
         XCTAssertEqual(draftText(d, L, D), "")
+    }
+
+    private let advance = """
+    2026-10-17 * "Didi" "Taxi" #reimbursed ^reimburse-work-202610
+      Assets:Receivable:Reimbursement  56.00 CNY
+      Assets:Bank:Demo  -56.00 CNY
+
+    """
+
+    func testAdvanceRefundLowersTheClaim() throws {
+        let L = ledger(base + advance), D = Derived(L), t = L.txns.last!
+        XCTAssertTrue(refundable(t, L, receivable: D.receivable))
+        var d = refundDraft(t, L, D, defaultFunding: nil)
+        XCTAssertEqual(d.kind, .refund)
+        XCTAssertTrue(d.reimb)
+        d.date = "2026-10-20"; d.amount = "20"
+        XCTAssertNil(draftIssue(d, L, D))
+        let text = draftText(d, L, D)
+        XCTAssertFalse(text.contains("Expenses:"))
+        XCTAssertFalse(text.contains("category:"))
+        // the original gains the refund link, as the save does
+        let link = try XCTUnwrap(d.refundOf).link
+        let after = ledger(base + advance.replacingOccurrences(of: "^reimburse-work-202610", with: "^reimburse-work-202610 ^" + link) + text + "\n")
+        let r = after.txns.last!
+        XCTAssertTrue(r.tags.contains("refund"))
+        XCTAssertEqual(Set(r.links), ["reimburse-work-202610", link])
+        XCTAssertEqual(r.postings.first { $0.account == D.receivable }?.units, -20)
+        XCTAssertEqual(r.postings.first { $0.account == "Assets:Bank:Demo" }?.units, 20)
+        XCTAssertFalse(refundable(r, after, receivable: D.receivable))
+        XCTAssertTrue(linkIssues(after, subscriptions: []).isEmpty, "\(linkIssues(after, subscriptions: []).map(\.title))")
+        let batch = try XCTUnwrap(reimbBatches(after).first { $0.link == "reimburse-work-202610" })
+        XCTAssertEqual(batch.advanced, 36)
+        XCTAssertEqual(batch.received, 0)
+        XCTAssertEqual(batch.count, 1)
+        let report = reimbReport(after.txns, after, receivable: D.receivable, title: "")
+        XCTAssertEqual(report.lines.map(\.amount), [56, -20])
+        XCTAssertEqual(report.totals.first?.amount, 36)
+        // edited again in the form, as a refund of an advance, without a change
+        let A = Derived(after)
+        let back = try XCTUnwrap(editDraft(r, after, A))
+        XCTAssertEqual(back.kind, .refund)
+        XCTAssertTrue(back.reimb)
+        XCTAssertTrue(sameTxn(r, ledger(base + draftText(back, after, A)).txns.last!))
+    }
+
+    func testRefundOfAPettyCashAdvanceGivesBackWhatItUsed() {
+        let L = ledger(base + """
+        2026-10-01 * "Company" "Petty cash" ^float-work-20261001
+          Assets:Receivable:Reimbursement  -100.00 CNY
+          Assets:Bank:Demo  100.00 CNY
+
+        2026-10-17 * "Didi" "Taxi" #reimbursed ^float-work-20261001
+          Assets:Receivable:Reimbursement  56.00 CNY
+          Assets:Bank:Demo  -56.00 CNY
+
+        2026-10-20 * "Didi" "Taxi refund" #reimbursed #refund ^float-work-20261001
+          Assets:Receivable:Reimbursement  -20.00 CNY
+          Assets:Bank:Demo  20.00 CNY
+
+        """)
+        let f = Derived(L).floats.first { $0.link == "float-work-20261001" }
+        XCTAssertEqual(f?.received, 100)
+        XCTAssertEqual(f?.used, 36)
     }
 }

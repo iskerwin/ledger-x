@@ -1574,12 +1574,6 @@ enum Prefs {
         return d
     }
 
-    /// currency for a new entry paid from / into `funding`
-    func entryCurrency(_ kind: DraftKind, funding: String) -> String {
-        if kind != .transfer && kind != .multi, let c = defaultCurrency { return c }
-        return D?.acctCcy[funding] ?? defaultCurrency ?? L?.base ?? "CNY"
-    }
-
     /// "中国银行 285.83 · 支付宝 5.93": balances of the asset / liability accounts that `ops` touch
     func balanceNote(_ ops: [Op]) -> String? {
         guard let L = L, let re = try? NSRegularExpression(pattern: "(?<![\\w:])(Assets|Liabilities):[\\p{L}\\p{N}:_-]+") else { return nil }
@@ -1608,7 +1602,7 @@ enum Prefs {
         let text = items.map { balanceLine($0.0.date, $0.0.account, $0.1, $0.0.currency) }.joined(separator: "\n")
         guard var ops = makeOps(text, single: false) else { return false }
         if let i = ops.firstIndex(where: { $0.kind == .balance }) {
-            ops[i].label = items.count == 1 ? LS("核对余额：%@ %@", items[0].0.account, items[0].0.day) : LS("核对 %@ 个账户的余额", items.count)
+            ops[i].label = items.count == 1 ? LS("核对余额：%@ %@", items[0].0.account, items[0].0.date) : LS("核对 %@ 个账户的余额", items.count)
             for k in ops.indices where k != i { ops[k].silent = true }
         }
         return await commit(ops, word: LS("已写入余额断言"))

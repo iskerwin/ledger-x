@@ -1113,6 +1113,26 @@ final class EditInteractionTests: XCTestCase {
         }
     }
 
+    /// 调整当天顺序 from an account's list: the amounts read as they moved in that account (a CNY bill paid from an HKD
+    /// account in HKD), as on the list, not in the bill's currency
+    func testDayOrderFromAnAccountShowsItsCurrency() {
+        let extra = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/dayorder-extra.bean").path
+        let app = launchTab("accounts", env: ["LEDGER_EXTRA": extra, "LEDGER_OPEN_ACCOUNT": "Assets:Bank:ExampleHK"])
+        let lunch = app.staticTexts["Day order lunch"].firstMatch
+        XCTAssertTrue(lunch.waitForExistence(timeout: 20))
+        lunch.tap()
+        let more = app.navigationBars.buttons["更多"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        let order = app.buttons["调整当天顺序"].firstMatch
+        XCTAssertTrue(order.waitForExistence(timeout: 5))
+        order.tap()
+        let row = app.descendants(matching: .any)["dayOrder.Day order lunch"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.staticTexts["-HK$54.00"].exists, "the HKD the account paid, not the CNY bill")
+        XCTAssertTrue(app.descendants(matching: .any)["dayOrder.Day order coffee"].staticTexts["-HK$20.00"].exists)
+    }
+
     /// 设置 → 外观 → 账户卡片 → 卡面: the bill's top is drawn as the card; the figures and buttons under it stay
     func testCardFaceKeepsTheFiguresAndButtons() {
         let app = launchCardAccount(accessibility: false, style: "card")

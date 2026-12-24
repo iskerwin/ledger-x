@@ -4,7 +4,7 @@ import LedgerKit
 struct ReconcileDest: Hashable {}
 
 /// accounts whose statement / check day has come: compare the bank app's current balance with the ledger's,
-/// and when they agree, write the assertion for the start of that day
+/// and when they agree, write the assertion for the end of that day (dated the day after)
 struct ReconcileView: View {
     @Environment(Store.self) var store
     /// the bank's current balance as typed, per account
@@ -107,7 +107,7 @@ struct ReconcileView: View {
             Text(accountTitle(L, r.account) + " · " + r.day + (isCard ? LS(" 账单日") : LS(" 核对日"))).textCase(nil)
         } footer: {
             VStack(alignment: .leading, spacing: AppSpacing.detail) {
-                Text(LS("将写入 %@ 的断言 %@", r.day, money(r.ledger, r.currency))
+                Text(LS("将写入 %@ 的断言 %@", r.date, money(r.ledger, r.currency))
                      + (r.since > 0 ? LS("（之后已记 %@ 笔，合计 %@）", r.since, money(r.sinceTotal, r.currency)) : ""))
                 if let last = r.lastChecked { Text(LS("上次核对 %@", last)) }
             }

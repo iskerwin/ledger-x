@@ -543,7 +543,7 @@ struct QuickCard: View {
             switch p {
             case .funding:
                 AccountChooser(title: d.kind == .income ? LS("收款账户") : LS("付款账户"), prefixes: prefixes, ledger: ledger, derived: derived, current: d.funding) { a in
-                    draft.funding = a
+                    draft = settingConversionAccount(draft, a, ledger, derived)
                     draft.edited = nil
                     pickedFunding()
                 }
@@ -557,7 +557,7 @@ struct QuickCard: View {
             case .to:
                 AccountChooser(title: LS("转入"), prefixes: prefixes, ledger: ledger, derived: derived, current: d.to,
                                hints: d.funding.isEmpty ? [:] : [d.funding: LS("同账户换汇")]) { a in
-                    draft.to = a
+                    draft = settingConversionAccount(draft, a, ledger, derived)
                     draft.edited = nil
                 }
             }
@@ -602,7 +602,7 @@ struct QuickCard: View {
         return Menu {
             ForEach(funds, id: \.self) { a in
                 Button {
-                    draft.funding = a
+                    draft = settingConversionAccount(draft, a, ledger, derived)
                     draft.edited = nil
                     pickedFunding()
                 } label: {
@@ -711,7 +711,7 @@ struct QuickCard: View {
         let floats = derived.floats.filter { $0.left > 0.005 }
         let onFloat = d.reimb && isFloatLink(d.link.trimmed)
         let set = { (on: Bool, link: String) in
-            draft.reimb = on
+            draft.setReimbursable(on)
             draft.link = link
             draft.edited = nil
         }

@@ -10,7 +10,7 @@ public struct ReimbLine: Identifiable {
     public let narration: String
     /// the account it was paid from (or, for money received, paid into), by its display name
     public let method: String
-    /// on the reimbursement account, always positive
+    /// on the reimbursement account: positive, but negative for a refund of an advance (it makes the claim smaller)
     public let amount: Double
     public let currency: String
     /// money received from the company (petty cash handed over, a payout) rather than an advance
@@ -47,26 +47,29 @@ func usualCategories(_ L: Ledger) -> [String: String] {
     return out
 }
 
-/// The advances among `entries` (each transaction's positive postings on the reimbursement account) and the money
-/// received from the company (its negative ones: petty cash handed over, payouts), oldest first.
+/// The advances among `entries` (each transaction's positive postings on the reimbursement account, and a refund of
+/// one as a negative line) and the money received from the company (its negative ones: petty cash handed over,
+/// payouts), oldest first.
 public func reimbReport(_ entries: [Entry], _ L: Ledger, receivable: String, title: String, payer: String = "") -> ReimbReport {
     var rows: [ReimbLine] = []
     var seen = Set<ObjectIdentifier>()
     let usual = usualCategories(L)
     for t in entries.sorted(by: { $0.date != $1.date ? $0.date < $1.date : $0.line < $1.line }) where !t.synthetic {
         guard seen.insert(ObjectIdentifier(t)).inserted else { continue }
-        for income in [false, true] {
+        let refund = t.tags.contains("refund")
+        for income in refund ? [false] : [false, true] {
             var by: [String: Double] = [:], order: [String] = []
             var cat: String?, voucher = ""
             for p in t.postings where p.account == receivable {
-                guard let u = p.units, (u < 0) == income, abs(u) > 0.004, let c = p.currency else { continue }
+                guard let u = p.units, refund || (u < 0) == income, abs(u) > 0.004, let c = p.currency else { continue }
                 if by[c] == nil { order.append(c) }
-                by[c, default: 0] += abs(u)
+                by[c, default: 0] += refund ? u : abs(u)
                 if cat == nil { cat = advanceCategory(p) }
                 if let v = p.meta[voucherMeta] { voucher = v.stringValue ?? v.display }
             }
             if order.isEmpty { continue }
-            let other = t.postings.first { $0.account != receivable && (($0.units ?? 0) > 0) == income && !$0.account.hasPrefix("Income:") }?.account
+            // where it was paid from; for a refund, where the money came back to
+            let other = t.postings.first { $0.account != receivable && (($0.units ?? 0) > 0) == (income || refund) && !$0.account.hasPrefix("Income:") }?.account
             let category = income ? "" : (cat ?? usual[t.payee]).map { accountTitle(L, $0) } ?? ""
             for c in order {
                 rows.append(ReimbLine(entry: t, date: t.date, payee: t.payee, narration: t.narration,
@@ -145,7 +148,8 @@ public func reimbBatches(_ L: Ledger) -> [ReimbBatch] {
             for p in t.postings where p.account.hasPrefix("Assets:Receivable") && !isSalaryClearing(p.account) {
                 guard let u = p.units else { continue }
                 touched = true
-                if u > 0 { plus[l, default: 0] += u; n[l, default: 0] += 1 } else {
+                // a refund of an advance makes the advances smaller: it is not money from the company
+                if t.tags.contains("refund") { plus[l, default: 0] += u } else if u > 0 { plus[l, default: 0] += u; n[l, default: 0] += 1 } else {
                     minus[l, default: 0] -= u
                     if payer[l] == nil, !t.payee.isEmpty { payer[l] = t.payee }
                 }

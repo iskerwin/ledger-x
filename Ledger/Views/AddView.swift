@@ -63,7 +63,13 @@ struct AddForm: View {
 
     private func field(_ kp: WritableKeyPath<Draft, String>) -> Binding<String> {
         Binding(get: { store.draft[keyPath: kp] }, set: {
-            store.draft[keyPath: kp] = $0; store.draft.edited = nil
+            let lands = store.draft.kind == .transfer ? \Draft.to : \Draft.funding
+            if kp == lands, let L = store.L, let D = store.D {
+                store.draft = settingConversionAccount(store.draft, $0, L, D)
+            } else {
+                store.draft[keyPath: kp] = $0
+            }
+            store.draft.edited = nil
             if kp == \Draft.account || kp == \Draft.funding {
                 var selection = store.draft.selection ?? DraftSelection()
                 if kp == \Draft.account { selection.category = true } else { selection.funding = true }
@@ -502,11 +508,10 @@ struct AddForm: View {
         let floats = D.floats.filter { $0.left > 0.005 }
         let hint = LS("关联 ^link，如 reimburse-收付款方拼音-") + Day.today().replacingOccurrences(of: "-", with: "")
         let reimb = Binding<Bool>(get: { store.draft.reimb }, set: { on in
-            store.draft.reimb = on
+            store.draft.setReimbursable(on)
             // the newest petty cash with money left pays it, unless a link was already given
             if on && store.draft.link.trimmed.isEmpty, let f = floats.last { store.draft.link = f.link }
             if !on && isFloatLink(store.draft.link.trimmed) { store.draft.link = "" }
-            store.draft.edited = nil
         })
         let onFloat = isFloatLink(d.link.trimmed)
         func pick(_ l: String) { store.draft.link = l; store.draft.edited = nil }

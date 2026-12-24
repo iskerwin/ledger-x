@@ -94,7 +94,8 @@ func receivableValues(_ t: Entry, _ L: Ledger) -> (plus: Double, minus: Double) 
     for p in t.postings where p.account.hasPrefix("Assets:Receivable") && !isSalaryClearing(p.account) {
         guard let u = p.units, let c = p.currency else { continue }
         let v = toCNY(L, u, c, t.date) ?? 0
-        if v > 0 { plus += v } else { minus -= v }
+        // a refund of an advance makes it smaller: it is not money from the company
+        if v > 0 || t.tags.contains("refund") { plus += v } else { minus -= v }
     }
     return (plus, minus)
 }

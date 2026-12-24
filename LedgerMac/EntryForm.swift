@@ -137,7 +137,9 @@ struct EntryForm: View {
                         .labelsHidden()
                     }
                     FieldColumn(title: LS("转入账户")) {
-                        AccountField(title: LS("转入账户"), prefixes: ["Assets:", "Liabilities:"], derived: derived, account: $draft.to).labelsHidden()
+                        AccountField(title: LS("转入账户"), prefixes: ["Assets:", "Liabilities:"], derived: derived, account: Binding(get: { draft.to }, set: { account in
+                            draft = settingConversionAccount(draft, account, ledger, derived)
+                        })).labelsHidden()
                     }
                 }
                 if !draft.to.isEmpty, let other, other != draft.currency {
@@ -152,15 +154,19 @@ struct EntryForm: View {
                 HStack(alignment: .top, spacing: 16) {
                     FieldColumn(title: fundingTitle) {
                         AccountField(title: fundingTitle, prefixes: ["Assets:", "Liabilities:"], derived: derived, account: Binding(get: { draft.funding }, set: { account in
-                            draft.funding = account
+                            draft = settingConversionAccount(draft, account, ledger, derived)
                             draft.selection = picked(funding: true)
                         })).labelsHidden()
                     }
-                    FieldColumn(title: LS("分类")) {
-                        AccountField(title: LS("分类"), prefixes: [categoryRoot], derived: derived, account: Binding(get: { draft.account }, set: { account in
-                            draft.account = account
-                            draft.selection = picked(category: true)
-                        })).labelsHidden()
+                    if draft.kind == .refund && draft.onReceivable {
+                        FieldColumn(title: LS("报销应收科目")) { Text(accountTitle(ledger, derived.receivable)) }
+                    } else {
+                        FieldColumn(title: LS("分类")) {
+                            AccountField(title: LS("分类"), prefixes: [categoryRoot], derived: derived, account: Binding(get: { draft.account }, set: { account in
+                                draft.account = account
+                                draft.selection = picked(category: true)
+                            })).labelsHidden()
+                        }
                     }
                 }
                 if isPersonal(draft.account) || isPersonal(draft.funding) {
@@ -305,7 +311,7 @@ struct EntryForm: View {
         let onFloat = isFloatLink(draft.link.trimmed)
         return Section {
             Toggle(LS("可报销"), isOn: Binding(get: { draft.reimb }, set: { on in
-                draft.reimb = on
+                draft.setReimbursable(on)
                 // the newest petty cash with money left pays it, unless a link was already given
                 if on && draft.link.trimmed.isEmpty, let float = floats.last { draft.link = float.link }
                 if !on && isFloatLink(draft.link.trimmed) { draft.link = "" }

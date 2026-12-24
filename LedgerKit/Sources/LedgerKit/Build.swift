@@ -391,24 +391,32 @@ func buildRates(_ L: Ledger) {
         }
     }
     pairs = pairs.enumerated().sorted { a, b in a.element.date != b.element.date ? a.element.date < b.element.date : a.offset < b.offset }.map { $0.element }
-    var latestKeys: [String] = []
-    var latest: [String: Double] = [:]
-    var series: [String: [RatePoint]] = [:]
+    // currencies by number, the base first; each pair of them (lower name first) with the latest rate between them,
+    // in the order first seen: solving goes through them in that order
     let base = L.base
+    var number: [String: Int] = [base: 0], names = [base]
+    func numbered(_ c: String) -> Int {
+        if let n = number[c] { return n }
+        number[c] = names.count; names.append(c)
+        return names.count - 1
+    }
+    var keys: [(a: Int, b: Int)] = [], latest: [Double] = []
+    var at: [Int: Int] = [:]   // a pair (a × count + b, counted as currencies are numbered) → its place in keys
+    var series: [String: [RatePoint]] = [:]
+    // each currency's value in the base, through the latest rates, and the order they were reached in
     func solve() -> [(String, Double)] {
-        var v: [String: Double] = [base: 1]
-        var order = [base]
+        var v = [Double?](repeating: nil, count: names.count)
+        v[0] = 1
+        var order = [0]
         var changed = true
         while changed {
             changed = false
-            for k in latestKeys {
-                let parts = k.components(separatedBy: ">")
-                let a = parts[0], b = parts[1]
-                if v[b] != nil && v[a] == nil { v[a] = latest[k]! * v[b]!; order.append(a); changed = true }
-                else if v[a] != nil && v[b] == nil { v[b] = v[a]! / latest[k]!; order.append(b); changed = true }
+            for (k, (a, b)) in keys.enumerated() {
+                if let vb = v[b], v[a] == nil { v[a] = latest[k] * vb; order.append(a); changed = true }
+                else if let va = v[a], v[b] == nil { v[b] = va / latest[k]; order.append(b); changed = true }
             }
         }
-        return order.map { ($0, v[$0]!) }
+        return order.map { (names[$0], v[$0]!) }
     }
     var i = 0
     while i < pairs.count {
@@ -419,9 +427,9 @@ func buildRates(_ L: Ledger) {
                 // one rate per pair of currencies, whichever way it was written: the latest wins
                 // (CNY @ 1.09 HKD after a price HKD 0.926 CNY means 1 HKD = 0.914 CNY from then on, as in Beancount)
                 let (a, b, r) = p.base < p.quote ? (p.base, p.quote, p.rate) : (p.quote, p.base, 1 / p.rate)
-                let k = a + ">" + b
-                if latest[k] == nil { latestKeys.append(k) }
-                latest[k] = r
+                let x = numbered(a), y = numbered(b)
+                let pair = x << 32 | y
+                if let k = at[pair] { latest[k] = r } else { at[pair] = keys.count; keys.append((x, y)); latest.append(r) }
             }
         }
         for (c, x) in solve() { series[c, default: []].append(RatePoint(date: d, v: x)) }
