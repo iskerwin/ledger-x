@@ -1,4 +1,4 @@
-// The ledger read by adzuki (Beancount's rules in Rust) as LedgerKit's `Ledger`. The one file that imports Adzuki:
+// The ledger read by adzuki (Beancount's rules in Rust) as LedgerKit's `Ledger`. With AdzukiEdit.swift the only files that import Adzuki:
 // its Swift declares `Ledger`, `Posting`, `LedgerError` and others, so here LedgerKit's own types are the unqualified
 // names and adzuki's are written `Adzuki.…`.
 import Foundation
@@ -26,8 +26,8 @@ public func loadLedgerAdzuki(root: String = "main.bean", listFiles: (() -> [Stri
 /// The ledger kept loaded by adzuki between loads (`Adzuki.LedgerDb`): a load passes each file it read last time
 /// whose text has changed, and adzuki re-reads only those and re-books from the first entry that differs, and sends
 /// only the entries that differ from its last load (`loadLedger(since:)`). Each load
-/// gives what `loadLedgerAdzuki` gives for the same files. For one state of the ledger at a time (the files with the
-/// queue applied): a load with other files or another root starts again from a full load.
+/// gives what `loadLedgerAdzuki` gives for the same files. The files may go back and forth (the
+/// check before a save loads them as they will be): a load with other files or another root starts again from a full load.
 public final class LedgerSession: @unchecked Sendable {
     private let lock = NSLock()
     private var db: Adzuki.LedgerDb?

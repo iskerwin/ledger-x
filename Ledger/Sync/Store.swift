@@ -155,7 +155,7 @@ enum Prefs {
 
     /// the entry form lives in its own object so typing only redraws the 记一笔 page
     let drafts = DraftModel()
-    /// the ledger adzuki keeps loaded for the everyday rebuild, so a save re-reads only the files it changed
+    /// the ledger adzuki keeps loaded for the everyday rebuild and the check before a save, so they re-read only the files a save changes
     nonisolated let session = LedgerSession()
     @ObservationIgnored var draftWorkspace = DraftWorkspace()
     @ObservationIgnored var draftPersistenceTask: Task<Void, Never>?
@@ -956,7 +956,7 @@ enum Prefs {
     }
 
     /// `written`: attachments already in the repository that `files` doesn't have yet (`writtenPaths`)
-    /// `session`: kept loaded between calls (the everyday rebuild); without it, a full load
+    /// `session`: kept loaded between calls (the rebuild and the check before a save); without it, a full load
     nonisolated static func loadWith(files: [String: String], main: String, ops: [Op], written: Set<String> = [], session: LedgerSession? = nil) -> Ledger {
         // every file in the repository, new ones from the queue too, for include "…/*.bean" and documents
         let all = { Array(Set(files.keys).union(ops.filter { $0.kind == .insert || $0.kind == .write }.map { $0.path }).union(written)) }
@@ -1016,11 +1016,13 @@ enum Prefs {
         let after = base.filter { !mine.contains($0.id) } + ops.map { var o = $0; o.held = nil; return o }
         let written = writtenPaths().union(writing)
         let cachedBefore = L != nil && canReuseBuiltLedger(built: builtLedger, complete: builtLedgerComplete, files: files, ops: base) ? L : nil
+        // the session of the rebuild: it reads only the files `ops` change, and the rebuild after the save finds them read
+        let session = self.session
         return await Task.detached(priority: .userInitiated) {
             let timing = SaveTiming()
-            let b = cachedBefore ?? Store.loadWith(files: files, main: main, ops: base, written: written)
+            let b = cachedBefore ?? Store.loadWith(files: files, main: main, ops: base, written: written, session: session)
             timing.record(cachedBefore == nil ? "review-before-built" : "review-before-reused")
-            let a = Store.loadWith(files: files, main: main, ops: after, written: written)
+            let a = Store.loadWith(files: files, main: main, ops: after, written: written, session: session)
             timing.record("review-after-built")
             if a.txns.isEmpty && a.files.isEmpty { return [] }
             let result = reviewChange(before: b, after: a)

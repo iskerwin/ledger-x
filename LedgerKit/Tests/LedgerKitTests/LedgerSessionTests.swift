@@ -85,6 +85,21 @@ final class LedgerSessionTests: XCTestCase {
         check("a file gone")
     }
 
+    /// the check before a save loads the ledger as it will be, and going back leaves it as it was
+    func testBackAndForth() throws {
+        let start = "2026-01-01 open Assets:Cash\n2026-01-01 open Expenses:Food\n2026-02-01 * \"tea\"\n  Expenses:Food  5 CNY\n  Assets:Cash\n"
+        var op = Op(kind: .insert, path: "main.bean")
+        op.date = "2026-01-15"; op.text = "2026-01-15 * \"rice\"\n  Expenses:Food  7 CNY\n  Assets:Cash"
+        let session = LedgerSession()
+        func load(_ ops: [Op], with s: LedgerSession) -> [String] {
+            Self.describe(s.load(listFiles: { ["main.bean"] }) { p in try applyOps(start, path: p, ops: ops) })
+        }
+        for ops in [[], [op], [op], [], [op]] {
+            XCTAssertEqual(load(ops, with: session), load(ops, with: LedgerSession()))
+        }
+        XCTAssertNotEqual(load([], with: session), load([op], with: session))
+    }
+
     /// a file the session could not read (not downloaded yet) is read again once it can be
     func testAFileThatCouldNotBeReadIsReadAgain() {
         var ready = false

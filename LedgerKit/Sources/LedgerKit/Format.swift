@@ -181,57 +181,11 @@ private func weightOfOthers(_ ps: [TxPosting], except b: Int) -> Double? {
     return curs.count == 1 ? total : nil
 }
 
-private func leadingDate(_ l: String) -> String? {
-    let s = scalars(l)
-    guard s.count >= 11, let d = dateAt(s, 0), s[4] == "-", s[7] == "-", isWS(s[10]) else { return nil }
-    return d
-}
-private func startsWithYear(_ l: String) -> Bool {
-    let s = scalars(l)
-    return s.count >= 5 && isDigit(s[0]) && isDigit(s[1]) && isDigit(s[2]) && isDigit(s[3]) && s[4] == "-"
-}
-private func startsIndented(_ l: String) -> Bool { l.hasPrefix(" ") || l.hasPrefix("\t") }
-private func blank(_ l: String) -> Bool { l.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
 /// JS `text.replace(/\s+$/, '')`
 func trimTrailing(_ text: String) -> String {
     var s = Substring(text)
     while let last = s.unicodeScalars.last, isWS(last) { s = s.dropLast() }
     return String(s)
-}
-
-/// insert a formatted entry into a file, keeping date order
-/// (after the last dated entry whose date <= new date)
-public func insertEntry(_ text: String, _ entryText: String, _ date: String) -> String {
-    let lines = trimTrailing(text).components(separatedBy: "\n")
-    if lines.count == 1 && lines[0].isEmpty { return entryText + "\n" }
-    var blocks: [(i: Int, date: String)] = []
-    for (i, l) in lines.enumerated() { if let d = leadingDate(l) { blocks.append((i, d)) } }
-    var lastLE = -1
-    for (b, blk) in blocks.enumerated() where blk.date <= date { lastLE = b }
-    let entryLines = entryText.components(separatedBy: "\n")
-    var insertAt: Int
-    if lastLE == -1 {
-        if let first = blocks.first {
-            insertAt = first.i
-            return (Array(lines[..<insertAt]) + entryLines + [""] + Array(lines[insertAt...])).joined(separator: "\n") + "\n"
-        }
-        insertAt = lines.count
-    } else {
-        var j = blocks[lastLE].i + 1
-        while j < lines.count && !blank(lines[j]) && !startsWithYear(lines[j]) && startsIndented(lines[j]) { j += 1 }
-        insertAt = j
-    }
-    let before = Array(lines[..<insertAt])
-    var after = Array(lines[insertAt...])
-    while let f = after.first, blank(f) { after.removeFirst() }
-    // single-line directives in a run of single-line directives (balance/price/open) stay compact
-    let single = !entryText.contains("\n")
-    let prevSingle = !before.isEmpty && startsWithYear(before[before.count - 1])
-    let nextSingle = !after.isEmpty && startsWithYear(after[0]) && !(after.count > 1 && startsIndented(after[1]))
-    let sepBefore: [String] = single && prevSingle ? [] : [""]
-    let sepAfter: [String] = after.isEmpty ? [] : (single && nextSingle ? [] : [""])
-    return (before + sepBefore + entryLines + sepAfter + after).joined(separator: "\n") + "\n"
 }
 
 private let NUMP = #"-?[0-9][0-9,]*(?:\.[0-9]+)?"#
@@ -283,7 +237,7 @@ public func alignText(_ text: String) -> String {
     }.joined(separator: "\n")
 }
 
-// MARK: - edits applied to repo files (pending queue)
+// MARK: - edits applied to repo files (pending queue); the edits themselves are in AdzukiEdit.swift
 
 public struct Op: Codable, Identifiable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable { case insert, remove, link, include, balance, deleteFile, replace, rename, renamePayee, write }
@@ -349,60 +303,11 @@ public func applyOps(_ text0: String, path: String, ops: [Op], strict: Bool = fa
     return text
 }
 
-private func trimEndStr(_ s: Substring) -> String {
-    var x = s
-    while let last = x.unicodeScalars.last, isWS(last) { x = x.dropLast() }
-    return String(x)
-}
-
 /// a remove op: a whole entry (`old`) or a single directive line (`line`, e.g. a balance assertion)
 public func applyRemove(_ text: String, _ op: Op) -> String? {
     if op.kind == .replace { return replaceBlock(text, op.old ?? "", op.text ?? "", anchorLine: op.anchorLine) }
     if let l = op.line { return removeLine(text, l) }
     return removeBlock(text, op.old ?? "", anchorLine: op.anchorLine)
-}
-
-/// remove the first line equal to `line` (ignoring trailing spaces), leaving blank lines alone
-public func removeLine(_ text: String, _ line: String) -> String? {
-    var lines = text.components(separatedBy: "\n")
-    let want = trimEndStr(Substring(line))
-    guard !want.isEmpty, let i = lines.firstIndex(where: { trimEndStr(Substring($0)) == want }) else { return nil }
-    lines.remove(at: i)
-    return lines.joined(separator: "\n")
-}
-
-/// where `old` occurs, line by line, ignoring trailing spaces
-private func blockHits(_ lines: [String], _ ol: [String]) -> [Int] {
-    guard !ol.isEmpty, ol.count <= lines.count else { return [] }
-    var hits: [Int] = []
-    var i = 0
-    while i + ol.count <= lines.count {
-        var ok = true
-        for k in 0..<ol.count where trimEndStr(Substring(lines[i + k])) != ol[k] { ok = false; break }
-        if ok { hits.append(i) }
-        i += 1
-    }
-    return hits
-}
-
-/// `anchorLine` is the 1-based first line. Several copies: only the one that still starts there.
-/// One copy: that copy, even if its line has moved. No anchor: the first copy, as edits queued earlier did.
-private func pickBlock(_ hits: [Int], anchorLine: Int?) -> Int? {
-    if let anchorLine {
-        let i = anchorLine - 1
-        if hits.contains(i) { return i }
-        return hits.count == 1 ? hits[0] : nil
-    }
-    return hits.first
-}
-
-/// replace an entry (matched line by line, ignoring trailing spaces) with new text, in place
-public func replaceBlock(_ text: String, _ old: String, _ new: String, anchorLine: Int? = nil) -> String? {
-    var lines = text.components(separatedBy: "\n")
-    let ol = old.components(separatedBy: "\n").map { trimEndStr(Substring($0)) }
-    guard !ol.isEmpty, !old.isEmpty, let i = pickBlock(blockHits(lines, ol), anchorLine: anchorLine) else { return nil }
-    lines.replaceSubrange(i..<i + ol.count, with: new.components(separatedBy: "\n"))
-    return lines.joined(separator: "\n")
 }
 
 /// Replacing `e` with `text`, or removing it when `text` is nil: anchored to its first line, so an identical copy
@@ -426,117 +331,10 @@ public func bottomUp(_ ops: [Op]) -> [Op] {
     }.map(\.element)
 }
 
-private func accountRegex(_ name: String) -> NSRegularExpression? {
-    try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}:\\-])" + NSRegularExpression.escapedPattern(for: name) + "(?![\\p{L}\\p{N}\\-])")
-}
-
-/// rename an account (and its sub-accounts) everywhere in a file
-public func renameAccount(_ text: String, from: String, to: String) -> String {
-    guard !from.isEmpty, !to.isEmpty, from != to, let re = accountRegex(from) else { return text }
-    return re.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length),
-                                       withTemplate: NSRegularExpression.escapedTemplate(for: to))
-}
-
-// MARK: - payees
-
-/// a transaction header with a payee: `2026-10-01 * "payee" "narration"`; group 1 is the payee's quoted text
-private let payeeHeaderRE = try! NSRegularExpression(pattern: #"^\d{4}-\d{2}-\d{2}[ \t]+(?:\*|!|txn|[A-Z?#%&])[ \t]+("(?:[^"\\]|\\.)*")[ \t]+"(?:[^"\\]|\\.)*""#, options: [.anchorsMatchLines])
-/// `payee: "…"` metadata (subscriptions name the payee their charges come from this way)
-private let payeeMetaRE = try! NSRegularExpression(pattern: #"^([ \t]+payee:[ \t]*)("(?:[^"\\]|\\.)*")"#, options: [.anchorsMatchLines])
-
-/// the text of a quoted Beancount string ("a \"b\"" → a "b")
-func unquote(_ q: String) -> String {
-    var s = q
-    if s.hasPrefix("\""), s.hasSuffix("\""), s.count >= 2 { s = String(s.dropFirst().dropLast()) }
-    var out = String.UnicodeScalarView(), esc = false
-    for c in s.unicodeScalars {
-        if esc { out.append(unescaped(c)); esc = false } else if c == "\\" { esc = true } else { out.append(c) }
-    }
-    return String(out)
-}
-
-/// ranges of the quoted payees equal to `name`: on transaction headers, and in `payee:` metadata
-private func payeeRanges(_ text: String, _ name: String) -> [NSRange] {
-    let ns = text as NSString, all = NSRange(location: 0, length: ns.length)
-    var out: [NSRange] = []
-    for re in [payeeHeaderRE, payeeMetaRE] {
-        let g = re === payeeHeaderRE ? 1 : 2
-        for m in re.matches(in: text, range: all) where unquote(ns.substring(with: m.range(at: g))) == name {
-            out.append(m.range(at: g))
-        }
-    }
-    return out.sorted { $0.location > $1.location }
-}
-
-/// every transaction paid to / received from `from` (and subscriptions naming it) now names `to`; nothing else
-/// on the lines changes
-public func renamePayee(_ text: String, from: String, to: String) -> String {
-    guard !from.isEmpty, !to.trimmingCharacters(in: .whitespaces).isEmpty, from != to else { return text }
-    let m = NSMutableString(string: text)
-    for r in payeeRanges(text, from) { m.replaceCharacters(in: r, with: quoted(to)) }
-    return m as String
-}
-
-/// how many headers and `payee:` lines name `name` in a file
-public func countPayee(_ text: String, _ name: String) -> Int { payeeRanges(text, name).count }
-
-/// how many times an account (or its sub-accounts) appears in a file
-public func countAccount(_ text: String, _ name: String) -> Int {
-    guard let re = accountRegex(name) else { return 0 }
-    return re.numberOfMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
-}
-
-public func removeBlock(_ text: String, _ old: String, anchorLine: Int? = nil) -> String? {
-    var lines = text.components(separatedBy: "\n")
-    let ol = old.components(separatedBy: "\n").map { trimEndStr(Substring($0)) }
-    guard let i = pickBlock(blockHits(lines, ol), anchorLine: anchorLine) else { return nil }
-    var n = ol.count
-    var start = i
-    if i + n < lines.count && blank(lines[i + n]) { n += 1 }
-    else if i > 0 && blank(lines[i - 1]) { start -= 1; n += 1 }
-    lines.removeSubrange(start..<start + n)
-    return lines.joined(separator: "\n")
-}
-
 public func balanceLine(_ date: String, _ account: String, _ amount: Double, _ currency: String) -> String {
     let left = "\(date) balance \(account)"
     let ns = numText(amount)
     return left + String(repeating: " ", count: max(1, NUM_END - jsLen(left) - jsLen(ns))) + ns + " " + currency
-}
-
-public func insertBalance(_ text: String, _ op: Op) -> String {
-    var lines = trimTrailing(text).components(separatedBy: "\n")
-    let account = op.account ?? "", date = op.date ?? "", line = op.line ?? ""
-    let acc = NSRegularExpression.escapedPattern(for: account)
-    if op.replace == true, let cur = op.currency {
-        let same = try! NSRegularExpression(pattern: "^\(NSRegularExpression.escapedPattern(for: date))\\s+balance\\s+\(acc)\\s[^;]*?\\s\(NSRegularExpression.escapedPattern(for: cur))(\\s|;|$)")
-        if let i = lines.firstIndex(where: { same.firstMatch(in: $0, range: NSRange(location: 0, length: ($0 as NSString).length)) != nil }) {
-            lines[i] = line
-            return lines.joined(separator: "\n") + "\n"
-        }
-    }
-    let re = try! NSRegularExpression(pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}\\s+balance\\s+\(acc)\\s")
-    let match = { (l: String) in re.firstMatch(in: l, range: NSRange(location: 0, length: (l as NSString).length)) != nil }
-    var last = -1
-    for (i, l) in lines.enumerated() where match(l) && String(l.prefix(10)) <= date { last = i }
-    if last < 0 { for (i, l) in lines.enumerated() where match(l) { last = i } }
-    if last >= 0 { lines.insert(line, at: last + 1) } else { lines.append(""); lines.append(line) }
-    return lines.joined(separator: "\n") + "\n"
-}
-
-public func addLinkToHeader(_ text: String, _ op: Op) -> String? {
-    var lines = text.components(separatedBy: "\n")
-    guard let header = op.header else { return nil }
-    var idx = -1
-    if let ln = op.headerLine, ln - 1 >= 0, ln - 1 < lines.count, lines[ln - 1] == header { idx = ln - 1 }
-    else if let k = lines.firstIndex(of: header) { idx = k }
-    if idx < 0 { return nil }
-    let add = op.add ?? " ^" + (op.link ?? "")
-    let lastWord = add.trimmingCharacters(in: .whitespaces).components(separatedBy: " ").last ?? ""
-    // whole words only: ^trip is not already there just because ^trip-2026 is
-    if lines[idx].split(whereSeparator: { $0 == " " || $0 == "\t" }).contains(where: { String($0) == lastWord }) { return text }
-    lines[idx] = trimTrailing(lines[idx]) + add
-    return lines.joined(separator: "\n")
 }
 
 /// whether a wildcard include in `text` already reads the file `line` includes (both relative to that file):
@@ -547,24 +345,6 @@ func includeCovers(_ text: String, _ line: String) -> Bool {
     return parseFile(text, file: "").includes.contains { inc in
         inc.contains { "*?[".contains($0) } && !inc.hasPrefix("/") && globMatch(normalizePath(inc), file)
     }
-}
-
-public func addInclude(_ text: String, _ line: String) -> String {
-    var lines = text.components(separatedBy: "\n")
-    var last = -1
-    // put it after the include lines for the same folder (e.g. the other years)
-    let target = line.components(separatedBy: "\"").dropFirst().first ?? ""
-    let dir = target.range(of: "/", options: .backwards).map { String(target[..<$0.upperBound]) } ?? ""
-    for (i, l) in lines.enumerated() where l.hasPrefix("include") {
-        let p = l.components(separatedBy: "\"").dropFirst().first ?? ""
-        let pdir = p.range(of: "/", options: .backwards).map { String(p[..<$0.upperBound]) } ?? ""
-        if pdir == dir { last = i }
-    }
-    if last < 0 {
-        return trimTrailing(text) + "\n" + line + "\n"
-    }
-    lines.insert(line, at: last + 1)
-    return lines.joined(separator: "\n")
 }
 
 /// Put entries of one file in a new order, in the stretch of the file they take up.
