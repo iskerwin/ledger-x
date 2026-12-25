@@ -109,6 +109,7 @@ func weightSums(_ t: Entry) -> [(String, Double)] {
 }
 
 // fill one unknown per weight currency: missing units, price number or cost number
+/// the amounts a draft leaves out, for `checkText` (a ledger is read by adzuki)
 func interpolate(_ t: Entry, _ tolerance: BalanceTolerance, _ errors: inout [LedgerError]) {
     enum What { case units, cost, price }
     var unknown: [(p: Posting, what: What)] = []
@@ -194,6 +195,7 @@ func matchLot(_ lot: Lot, _ spec: CostSpec) -> Bool {
     return true
 }
 
+/// a draft's postings against the lots it would take from, for `checkText` (a ledger is booked by adzuki)
 func bookTxn(_ t: Entry, _ inv: inout [String: [Lot]], _ methodOf: (String) -> String, _ errors: inout [LedgerError]) {
     for p in t.postings {
         guard let spec = p.cost, let units = p.units, let currency = p.currency else { continue }
@@ -311,111 +313,10 @@ func folderFiles(_ folder: URL) -> [String] {
 }
 
 /// readFile(path) returns the text of a repo file (paths relative to the repo root); `listFiles` gives every file in
-/// the repository, for includes with wildcards (`include "journals/*.bean"`)
+/// the repository, for includes with wildcards (`include "journals/*.bean"`) and documents folders. adzuki reads, books
+/// and checks it as Beancount does (`loadLedgerAdzuki`).
 public func loadLedger(root: String = "main.bean", listFiles: (() -> [String])? = nil, readFile: @escaping (String) throws -> String) -> Ledger {
-    var entries: [Entry] = []
-    var files: [String] = []
-    var options: [String: [String?]] = [:]
-    var plugins: [(String?, String?)] = []
-    var errors: [LedgerError] = []
-    var seen = Set<String>()
-    func dirOf(_ p: String) -> String {
-        guard let r = p.range(of: "/", options: .backwards) else { return "" }
-        return String(p[..<r.upperBound])
-    }
-    func visit(_ path: String) {
-        if seen.contains(path) { return }
-        seen.insert(path)
-        let text: String
-        do { text = try readFile(path) } catch {
-            errors.append(LedgerError(file: path, line: 0, msg: tr("读不到 \(path)：\(error.localizedDescription)", "Cannot read \(path): \(error.localizedDescription)")))
-            return
-        }
-        files.append(path)
-        let r = parseFile(text, file: path)
-        entries.append(contentsOf: r.entries)
-        errors.append(contentsOf: r.errors)
-        plugins.append(contentsOf: r.plugins)
-        for (k, v) in r.options { options[k, default: []].append(contentsOf: v) }
-        for inc in r.includes {
-            let target = normalizePath(inc.hasPrefix("/") ? String(inc.dropFirst()) : dirOf(path) + inc)
-            if inc.contains("*") || inc.contains("?") || inc.contains("[") {
-                // a wildcard: the matching files in name order, as Beancount does
-                guard let all = listFiles?() else {
-                    errors.append(softError(path, Said.includeUnexpanded(inc)))
-                    continue
-                }
-                let hits = all.filter { globMatch(target, $0) }.sorted()
-                if hits.isEmpty { errors.append(softError(path, Said.includeNoMatch(inc))) }
-                for h in hits { visit(h) }
-                continue
-            }
-            visit(target)
-        }
-    }
-    visit(root)
-    if let dirs = options["documents"]?.compactMap({ $0 }), !dirs.isEmpty {
-        entries += documentsFromFolders(dirs, root: root, entries: entries, listFiles: listFiles, errors: &errors)
-    }
-    return build(entries, files: files, options: options, plugins: plugins, errors: errors)
-}
-
-/// `option "documents" "folder"`: a document for each file named `YYYY-MM-DD…` in a folder of the account's name
-/// under it (`folder/Assets/Bank/HSBC/2025-06-28.statement.pdf`), as Beancount does. Folders are relative to the
-/// main file's; accounts are those the ledger names anywhere. The documents point at their files from the main file.
-func documentsFromFolders(_ dirs: [String], root: String, entries: [Entry], listFiles: (() -> [String])?, errors: inout [LedgerError]) -> [Entry] {
-    guard let all = listFiles?() else {
-        errors.append(softError(root, Said.documentsUnlisted()))
-        return []
-    }
-    let base: String = { guard let r = root.range(of: "/", options: .backwards) else { return "" }; return String(root[..<r.upperBound]) }()
-    var accounts = Set<String>()
-    for e in entries {
-        if let a = e.account { accounts.insert(a) }
-        if let s = e.source { accounts.insert(s) }
-        for p in e.postings { accounts.insert(p.account) }
-    }
-    let dated = try! NSRegularExpression(pattern: #"^(\d{4})-(\d{2})-(\d{2}).(.*)$"#)
-    var out: [Entry] = []
-    for d in dirs {
-        if d.hasPrefix("/") {
-            errors.append(softError(root, Said.documentsAbsolute(d)))
-            continue
-        }
-        let dir = normalizePath(base + d)
-        let pre = dir.isEmpty ? "" : dir + "/"
-        let inDir = all.filter { $0.hasPrefix(pre) }.sorted()
-        if inDir.isEmpty {
-            errors.append(LedgerError(file: root, line: 0, msg: Said.documentFolderMissing(dir)))
-            continue
-        }
-        for f in inDir {
-            let rel = String(f.dropFirst(pre.count))
-            guard let slash = rel.range(of: "/", options: .backwards) else { continue }
-            let account = rel[..<slash.lowerBound].replacingOccurrences(of: "/", with: ":")
-            let name = String(rel[slash.upperBound...])
-            guard accounts.contains(account) else { continue }
-            let ns = name as NSString
-            guard let m = dated.firstMatch(in: name, range: NSRange(location: 0, length: ns.length)) else { continue }
-            let date = "\(ns.substring(with: m.range(at: 1)))-\(ns.substring(with: m.range(at: 2)))-\(ns.substring(with: m.range(at: 3)))"
-            guard let real = Day.date(date), Day.string(real) == date else {
-                errors.append(LedgerError(file: root, line: 0, msg: Said.documentDate(name)))
-                continue
-            }
-            let e = Entry(type: .document, date: date, file: root, line: 0, startLine: -1, endLine: -1)
-            e.account = account
-            e.path = String(f.dropFirst(base.count))
-            e.synthetic = true
-            out.append(e)
-        }
-    }
-    return out
-}
-
-private func softError(_ file: String, _ msg: String) -> LedgerError {
-    var e = LedgerError(file: file, line: 0, msg: msg)
-    e.soft = true
-    return e
+    loadLedgerAdzuki(root: root, listFiles: listFiles, readFile: readFile)
 }
 
 /// a shell wildcard against a repo path: `*` and `?` stay within one folder, `**` crosses folders, `[abc]` a set
@@ -466,145 +367,6 @@ func typeOrder(_ t: EntryType) -> Int {
     case .close: return 2
     default: return 0
     }
-}
-
-public func build(_ input: [Entry], files: [String] = [], options: [String: [String?]] = [:], plugins: [(String?, String?)] = [], errors: [LedgerError] = []) -> Ledger {
-    for (i, e) in input.enumerated() { e.seq = i }
-    let entries = input.sorted { a, b in
-        if a.date != b.date { return a.date < b.date }
-        let oa = typeOrder(a.type), ob = typeOrder(b.type)
-        if oa != ob { return oa < ob }
-        return a.seq < b.seq
-    }
-    let L = Ledger()
-    L.entries = entries; L.files = files; L.options = options; L.plugins = plugins; L.errors = errors
-    if let b = options["operating_currency"]?.first, let bb = b { L.base = bb }
-    let defaultBooking = ((options["booking_method"]?.first ?? nil) ?? "STRICT").uppercased()
-    func methodOf(_ a: String) -> String { (L.accounts[a]?.booking ?? defaultBooking).uppercased() }
-
-    var inv: [String: [Lot]] = [:]
-    var bal: [String: [String: Double]] = [:]
-    func add(_ a: String, _ c: String, _ n: Double) { bal[a, default: [:]][c, default: 0] += n }
-    func subtotal(_ acct: String, _ c: String) -> Double {
-        var s = 0.0
-        let prefix = acct + ":"
-        for (a, cs) in bal where a == acct || a.hasPrefix(prefix) { if let v = cs[c] { s += v } }
-        return s
-    }
-    /// `filled`: it made up a difference (as in Beancount, a pad that never did is reported, even when an assertion
-    /// followed it: the balance was right already, or a later pad took over)
-    final class PadState { let pad: Entry; var used = Set<String>(); var filled = false; init(_ p: Entry) { pad = p } }
-    var pending: [String: PadState] = [:]
-    var padStates: [PadState] = []
-    var synthetic: [Entry] = []
-    let multiplier = Double((options["inferred_tolerance_multiplier"]?.first ?? nil) ?? "0.5") ?? 0.5
-    let balanceTolerance = BalanceTolerance(options: options)
-
-    for e in entries {
-        switch e.type {
-        case .open:
-            let a = e.account ?? ""
-            if let ex = L.accounts[a], !ex.implicit { L.errors.append(LedgerError(entry: e, msg: Said.openedTwice(a))) }
-            L.accounts[a] = Account(name: a, open: e.date, close: nil, currencies: e.currencies, booking: e.booking, meta: e.meta)
-        case .close:
-            let a = e.account ?? ""
-            if L.accounts[a] != nil { L.accounts[a]!.close = e.date }
-            else { L.errors.append(LedgerError(entry: e, msg: Said.closingUnopened(a))) }
-        case .commodity: if let c = e.currency { L.commodities[c] = e.meta }
-        case .price:
-            L.prices.append(e)
-            if e.number < 0 {
-                L.errors.append(LedgerError(entry: e, msg: Said.negativePrice("\(e.currency ?? "") \(fmtNum(e.number)) \(e.quote ?? "")")))
-            }
-        case .event: L.events.append(e)
-        case .note: L.notes.append(e)
-        case .document: L.documents.append(e)
-        case .pad:
-            L.pads.append(e)
-            let state = PadState(e)
-            padStates.append(state)
-            if let a = e.account { pending[a] = state }
-        case .txn:
-            let t = e
-            if !t.bad.isEmpty { L.errors.append(LedgerError(entry: t, msg: tr("无法解析：\(t.bad.joined(separator: " | "))", "Cannot parse: \(t.bad.joined(separator: " | "))"))) }
-            for p in t.postings {
-                if let pr = p.price, (pr.number ?? pr.raw ?? 0) < 0 {
-                    L.errors.append(LedgerError(entry: t, msg: tr("\(p.account) 的价格不能为负", "\(p.account): negative prices are not allowed")))
-                }
-            }
-            bookTxn(t, &inv, methodOf, &L.errors)
-            interpolate(t, balanceTolerance, &L.errors)
-            for p in t.postings {
-                if let acc = L.accounts[p.account] {
-                    L.errors += accountUseErrors(t, p, acc)
-                } else {
-                    L.accounts[p.account] = Account(name: p.account, implicit: true)
-                    var e = LedgerError(entry: t, msg: Said.notOpened(p.account))
-                    e.accountMisuse = true
-                    L.errors.append(e)
-                }
-            }
-            for (c, v) in balanceTolerance.unbalanced(t) {
-                L.errors.append(LedgerError(entry: t, msg: Said.unbalanced("\(fmtNum(v, 4)) \(c)")))
-            }
-            applyInventory(t, &inv)
-            for p in t.postings { if let u = p.units, let c = p.currency { add(p.account, c, u) } }
-            L.txns.append(t)
-        case .balance:
-            L.balances.append(e)
-            let acct = e.account ?? "", ccy = e.currency ?? ""
-            var got = subtotal(acct, ccy)
-            let tol = e.tolerance ?? (e.digits > 0 ? pow(10, -Double(e.digits)) * multiplier * 2 : 0)
-            if let pd = pending[acct], !pd.used.contains(ccy) {
-                pd.used.insert(ccy)
-                let diff = e.number - got
-                if abs(diff) > tol + 1e-9 {
-                    let t = pd.pad.copyBase(as: .txn)
-                    t.meta = Meta()
-                    t.flag = "P"
-                    t.narration = "(Padding inserted for Balance of \(fmtNum(e.number)) \(ccy) for difference \(fmtNum(diff)) \(ccy))"
-                    t.synthetic = true
-                    t.src = pd.pad.src
-                    let a = Posting(account: pd.pad.account ?? ""); a.units = roundTo(diff, 8); a.currency = ccy; a.digits = e.digits
-                    let b = Posting(account: pd.pad.source ?? ""); b.units = roundTo(-diff, 8); b.currency = ccy; b.digits = e.digits
-                    t.postings = [a, b]
-                    for p in t.postings { add(p.account, ccy, p.units!) }
-                    applyInventory(t, &inv)
-                    synthetic.append(t)
-                    pd.filled = true
-                    got = subtotal(acct, ccy)
-                }
-            }
-            let ok = abs(got - e.number) <= tol + 1e-9
-            L.balanceResults.append(BalanceResult(entry: e, got: got, ok: ok, diff: got - e.number))
-            if !ok {
-                var err = LedgerError(entry: e, msg: Said.balanceFailed(acct, expected: "\(fmtNum(e.number)) \(ccy)", got: fmtNum(got), diff: fmtNum(got - e.number)))
-                err.balanceFailed = true
-                L.errors.append(err)
-            }
-        default: break
-        }
-    }
-    if !synthetic.isEmpty {
-        L.txns.append(contentsOf: synthetic)
-        L.txns = L.txns.enumerated().sorted { a, b in
-            let x = a.element, y = b.element
-            if x.date != y.date { return x.date < y.date }
-            let sx = x.synthetic ? Int.max : x.seq, sy = y.synthetic ? Int.max : y.seq
-            if sx != sy { return sx < sy }
-            return a.offset < b.offset
-        }.map { $0.element }
-    }
-    for st in padStates where !st.filled {
-        let a = st.pad.account ?? ""
-        L.errors.append(LedgerError(entry: st.pad, msg: Said.padUnused(a)))
-    }
-    for (i, t) in L.txns.enumerated() { t.id = i }
-    L.final = bal
-    L.inventory = inv
-    runPlugins(L)
-    buildRates(L)
-    return L
 }
 
 // MARK: - currency conversion

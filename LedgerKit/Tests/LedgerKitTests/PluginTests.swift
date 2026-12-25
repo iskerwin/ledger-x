@@ -55,7 +55,31 @@ final class PluginTests: XCTestCase {
         // every error is one of the plugins' (Beancount reports nothing else for this ledger)
         let mine = ["check_commodity", "leafonly", "noduplicates"].reduce(0) { $0 + tagged($1).count }
         XCTAssertEqual(L.errors.filter { !$0.soft }.count, mine, L.errors.map { $0.msg }.joined(separator: "\n"))
-        XCTAssertEqual(unexecutedPlugins(L), ["beancount.plugins.check_closing"])
+        XCTAssertEqual(unexecutedPlugins(L), [])
+    }
+
+    /// check_closing, as Beancount 3.2.3 runs it: a posting with `closing: TRUE` gets a zero balance assertion the next
+    /// day, which fails when the account still holds something
+    func testCheckClosingAssertsTheDayAfter() {
+        let L = loadLedger(root: "main.bean") { _ in """
+        plugin "beancount.plugins.check_closing"
+        2024-01-01 open Assets:Broker
+        2024-01-01 open Assets:Cash
+        2024-01-02 * "buy"
+          Assets:Broker   10 HOOL {100 CNY}
+          Assets:Cash
+        2024-02-01 * "sell all"
+          Assets:Broker  -10 HOOL {} @ 100 CNY
+            closing: TRUE
+          Assets:Cash   1000 CNY
+        2024-03-01 * "too early"
+          Assets:Broker   1 HOOL {100 CNY}
+            closing: TRUE
+          Assets:Cash
+        """ }
+        XCTAssertEqual(L.balanceResults.map { "\($0.entry.date) \($0.entry.account ?? "") \($0.ok) \($0.got)" },
+                       ["2024-02-02 Assets:Broker true 0.0", "2024-03-02 Assets:Broker false 1.0"])
+        XCTAssertEqual(L.errors.filter { !$0.soft }.count, 1)
     }
 
     func testOnlyWhenDeclared() {

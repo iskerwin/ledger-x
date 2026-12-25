@@ -1,4 +1,4 @@
-// The ledger read by adzuki (Beancount's rules in Rust) as LedgerKit's `Ledger`. The one file that imports Adzuki:
+// The ledger read by adzuki (Beancount's rules in Rust) as LedgerKit's `Ledger`. With AdzukiEdit.swift the only files that import Adzuki:
 // its Swift declares `Ledger`, `Posting`, `LedgerError` and others, so here LedgerKit's own types are the unqualified
 // names and adzuki's are written `Adzuki.…`.
 import Foundation
@@ -21,6 +21,76 @@ public func loadLedgerAdzuki(root: String = "main.bean", listFiles: (() -> [Stri
     let (l, texts) = adzukiRead(root: root, paths: listFiles.map { Set($0()) }, read: readFile)
     var a = AdzukiAssembly(l, root: root, texts: texts, listed: listFiles != nil)
     return a.ledger()
+}
+
+/// The ledger kept loaded by adzuki between loads (`Adzuki.LedgerDb`): a load passes each file it read last time
+/// whose text has changed, and adzuki re-reads only those and re-books from the first entry that differs, and sends
+/// only the entries that differ from its last load (`loadLedger(since:)`). Each load
+/// gives what `loadLedgerAdzuki` gives for the same files. The files may go back and forth (the
+/// check before a save loads them as they will be): a load with other files or another root starts again from a full load.
+public final class LedgerSession: @unchecked Sendable {
+    private let lock = NSLock()
+    private var db: Adzuki.LedgerDb?
+    private var root = "", paths: Set<String> = []
+    /// what the files read as at the last load, by repository path
+    private var given: [String: String] = [:]
+    private var repo: Repo?
+    /// adzuki's last load, which the next is sent as the change from
+    private var held: (generation: UInt64, ledger: Adzuki.Ledger)?
+    /// the reader of the load running: the Db reads a file it hasn't read before through it
+    private var reader: (String) throws -> String = { _ in throw Adzuki.SourceError.NotFound }
+
+    /// the last load's time in seconds: reading the files to find the changed ones, adzuki (its reload and the
+    /// packed result read into Swift), and building LedgerKit's `Ledger` from it
+    public private(set) var lastTimes: (read: Double, adzuki: Double, assembly: Double) = (0, 0, 0)
+    /// the assembly's stages in the last load, in seconds
+    public private(set) var lastStages: [(String, Double)] = []
+
+    public init() {}
+
+    /// Forget the kept ledger: the next load is a full one.
+    public func reset() { lock.withLock { db = nil; repo = nil; given = [:]; held = nil } }
+
+    public func load(root: String = "main.bean", listFiles: () -> [String], readFile: @escaping (String) throws -> String) -> Ledger {
+        lock.lock(); defer { lock.unlock() }
+        reader = readFile
+        let paths = Set(listFiles())
+        let t0 = ContinuousClock.now
+        let db: Adzuki.LedgerDb, repo: Repo
+        if let d = self.db, let r = self.repo, !r.missed, root == self.root, paths == self.paths, pass(to: d, readFile) {
+            (db, repo) = (d, r)
+        } else {
+            (db, repo) = start(root: root, paths: paths)
+        }
+        let t1 = ContinuousClock.now
+        let next = db.loadLedger(since: held)
+        held = next
+        let l = next.ledger
+        let t2 = ContinuousClock.now
+        given = repo.texts.merging(given) { _, set in set }
+        var a = AdzukiAssembly(l, root: root, texts: given, listed: true)
+        let L = a.ledger()
+        lastStages = Array(zip(a.stages.names, a.stages.seconds))
+        let seconds = { (d: Duration) in Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
+        lastTimes = (seconds(t1 - t0), seconds(t2 - t1), seconds(ContinuousClock.now - t2))
+        return L
+    }
+
+    /// gives the Db each file that reads differently now; false when one can't be read any more
+    private func pass(to db: Adzuki.LedgerDb, _ read: (String) throws -> String) -> Bool {
+        for (path, old) in given {
+            guard let text = try? read(path) else { return false }
+            if text != old { db.setFile(path: Repo.base + path, text: text); given[path] = text }
+        }
+        return true
+    }
+
+    private func start(root: String, paths: Set<String>) -> (Adzuki.LedgerDb, Repo) {
+        let r = Repo(paths: paths) { [unowned self] in try self.reader($0) }
+        let d = Adzuki.LedgerDb(root: Repo.base + root, source: r)
+        (db, repo, self.root, self.paths, given, held) = (d, r, root, paths, [:], nil)
+        return (d, r)
+    }
 }
 
 /// a repository path from one of adzuki's ("/ledger/a.bean" → "a.bean")
@@ -60,7 +130,19 @@ private final class SourceBytes {
     }
 }
 
+/// seconds spent in each stage of the last assembly, for measuring
+struct AssemblyStages {
+    var names: [String] = [], seconds: [Double] = []
+    private var last = ContinuousClock.now
+    mutating func mark(_ name: String) {
+        let now = ContinuousClock.now, d = now - last
+        names.append(name); seconds.append(Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18)
+        last = now
+    }
+}
+
 private struct AdzukiAssembly {
+    var stages = AssemblyStages()
     let l: Adzuki.Ledger
     let root: String
     let sources: [String: SourceBytes]
@@ -70,17 +152,22 @@ private struct AdzukiAssembly {
 
     /// the repository's files were listed
     let listed: Bool
-    /// each of adzuki's file names as a repository path, worked out once
-    var paths: [String: String] = [:]
-    mutating func path(_ f: String) -> String {
-        if let p = paths[f] { return p }
-        let p = repoPath(f); paths[f] = p; return p
+    /// what the assembly needs of each of adzuki's file names, worked out once: one lookup per directive
+    struct FileInfo { let path: String; let order: Int; let bytes: SourceBytes? }
+    var infos: [String: FileInfo] = [:]
+    mutating func file(_ f: String) -> FileInfo {
+        if let i = infos[f] { return i }
+        let p = repoPath(f)
+        let i = FileInfo(path: p, order: fileOrder[p] ?? 0, bytes: sources[p])
+        infos[f] = i; return i
     }
 
     init(_ l: Adzuki.Ledger, root: String, texts: [String: String], listed: Bool) {
         self.listed = listed
         self.l = l; self.root = root
+        stages = AssemblyStages()
         sources = texts.mapValues(SourceBytes.init)
+        stages.mark("bytes")
         var order: [String: Int] = [:]
         for (i, f) in l.files.enumerated() { order[repoPath(f)] = i }
         fileOrder = order
@@ -93,32 +180,37 @@ private struct AdzukiAssembly {
         if let b = L.options["operating_currency"]?.first, let bb = b { L.base = bb }
 
         // the transaction a pad makes has the pad's text
-        func key(_ s: Adzuki.SourceRange) -> String { "\(s.file)|\(s.start)" }
-        let pads = Set(l.directives.compactMap { d -> String? in
+        struct Spot: Hashable { let file: String, start: UInt32 }
+        func key(_ s: Adzuki.SourceRange) -> Spot { Spot(file: s.file, start: s.start) }
+        let pads = Set(l.directives.compactMap { d -> Spot? in
             if case .pad = d.kind, let s = d.source { return key(s) }
             return nil
         })
-        var padAt: [String: Entry] = [:]
-        var padding: [(Entry, String)] = []
+        var padAt: [Spot: Entry] = [:]
+        var padding: [(Entry, Spot)] = []
         var parsed: [(Entry, Int)] = []   // with the order it was read in
         var made: [Entry] = []            // a plugin's: after everything read
         var implicit: [String: [Entry]] = [:]   // by the transaction they come from
+        // balance assertions that did not hold, by entry: a plugin's (check_closing) has no place to key them by
+        var failed = Set<ObjectIdentifier>()
         for d in l.directives {
             guard let e = entry(d) else { continue }
+            if case .balance(_, _, _, let diff) = d.kind, diff != nil { failed.insert(ObjectIdentifier(e)) }
             // implicit_prices: given its transaction's place and text
             if e.type == .price, e.meta["__implicit_prices__"] != nil {
                 e.synthetic = true; e.src = ""; implicit["\(e.file)|\(e.line)", default: []].append(e)
             } else if let s = d.source {
                 if case .pad = d.kind { padAt[key(s)] = e }
-                if case .transaction = d.kind, pads.contains(key(s)) {
+                if !pads.isEmpty, case .transaction = d.kind, pads.contains(key(s)) {
                     e.synthetic = true; e.meta = Meta()
                     padding.append((e, key(s))); continue
                 }
-                parsed.append((e, (fileOrder[path(s.file)] ?? 0) << 32 | Int(s.start)))
+                parsed.append((e, file(s.file).order << 32 | Int(s.start)))
             } else {
                 e.synthetic = true; made.append(e)
             }
         }
+        stages.mark("entries")
         for (t, k) in padding { if let pad = padAt[k] { t.file = pad.file; t.line = pad.line; t.startLine = pad.startLine; t.endLine = pad.endLine; t.src = pad.src } }
         let input = parsed.sorted { $0.1 < $1.1 }.map { $0.0 } + made
         for (i, e) in input.enumerated() { e.seq = i }
@@ -161,33 +253,42 @@ private struct AdzukiAssembly {
         }
         for (i, t) in L.txns.enumerated() { t.id = i }
         for t in L.txns { for p in t.postings where L.accounts[p.account] == nil { L.accounts[p.account] = Account(name: p.account, implicit: true) } }
+        stages.mark("order")
 
         // running balances and lots, in the order LedgerKit books: each day's balances before its transactions
-        let failed: Set<String> = Set(l.directives.compactMap { d in
-            if case .balance(_, _, _, let diff) = d.kind, diff != nil, let s = d.source { return "\(repoPath(s.file))|\(s.firstLine)" }
-            return nil
-        })
         var bal: [String: [String: Double]] = [:]
         var inv: [String: [Lot]] = [:]
+        // the accounts each asserted one sums: found again only once another account has been booked
+        var under: [String: [String]] = [:], underOf = 0
         func subtotal(_ acct: String, _ c: String) -> Double {
+            if underOf != bal.count { under = [:]; underOf = bal.count }
+            let names: [String]
+            if let n = under[acct] { names = n } else {
+                let prefix = acct + ":"
+                names = bal.keys.filter { $0 == acct || $0.hasPrefix(prefix) }
+                under[acct] = names
+            }
             var s = 0.0
-            let prefix = acct + ":"
-            for (a, cs) in bal where a == acct || a.hasPrefix(prefix) { if let v = cs[c] { s += v } }
+            for a in names { if let v = bal[a]?[c] { s += v } }
             return s
         }
-        // each day's balances first, as typeOrder; otherwise in the order they are in
-        let steps: [(Entry, Int)] = L.txns.map { ($0, 0) } + L.balances.map { ($0, 1) }
-        let events: [(Entry, Int)] = steps.enumerated().sorted { (a: (offset: Int, element: (Entry, Int)), b: (offset: Int, element: (Entry, Int))) -> Bool in
-            let x = a.element.0, y = b.element.0
-            if x.date != y.date { return x.date < y.date }
-            if a.element.1 != b.element.1 { return a.element.1 > b.element.1 }
-            return a.offset < b.offset
-        }.map { $0.element }
-        for (e, kind) in events {
-            if kind == 1 {
+        // each day's balances first, as typeOrder; otherwise in the order they are in. Both lists are in date order
+        // (taken from L.entries in its order, the pads' transactions sorted in by date), so they are merged.
+        var events: [(Entry, Bool)] = []
+        events.reserveCapacity(L.txns.count + L.balances.count)
+        var ti = 0, bi = 0
+        while ti < L.txns.count || bi < L.balances.count {
+            if bi < L.balances.count && (ti == L.txns.count || L.balances[bi].date <= L.txns[ti].date) {
+                events.append((L.balances[bi], true)); bi += 1
+            } else {
+                events.append((L.txns[ti], false)); ti += 1
+            }
+        }
+        for (e, isBalance) in events {
+            if isBalance {
                 let acct = e.account ?? "", ccy = e.currency ?? ""
                 let got = subtotal(acct, ccy)
-                let ok = !failed.contains("\(e.file)|\(e.line)")
+                let ok = !failed.contains(ObjectIdentifier(e))
                 L.balanceResults.append(BalanceResult(entry: e, got: got, ok: ok, diff: got - e.number))
                 continue
             }
@@ -195,38 +296,40 @@ private struct AdzukiAssembly {
             for p in e.postings {
                 guard let u = p.units, let c = p.currency else { continue }
                 bal[p.account, default: [:]][c, default: 0] += u
-                // taken out and put back, so the array is changed in place rather than copied for each posting
-                var held = inv.removeValue(forKey: p.account) ?? []
-                func same(_ x: Lot, _ lc: LotCost?) -> Bool { x.currency == c && x.cost == lc }
-                if let parts = lots[ObjectIdentifier(p)] {
-                    let reducing = method(p.account) != "NONE" && held.contains { $0.currency == c && $0.cost != nil && sign($0.units) == -sign(u) }
-                    var booked: [Booked] = []
-                    for part in parts {
-                        if let hit = held.first(where: { same($0, part.cost) }) {
-                            hit.units += part.units
-                            if reducing { booked.append(Booked(lot: hit, take: abs(part.units))) }
-                        } else {
-                            held.append(Lot(units: part.units, currency: c, cost: part.cost))
+                // the account's lots, changed in place with one lookup rather than copied for each posting
+                func put(_ held: inout [Lot]) {
+                    func same(_ x: Lot, _ lc: LotCost?) -> Bool { x.currency == c && x.cost == lc }
+                    if let parts = lots[ObjectIdentifier(p)] {
+                        let reducing = method(p.account) != "NONE" && held.contains { $0.currency == c && $0.cost != nil && sign($0.units) == -sign(u) }
+                        var booked: [Booked] = []
+                        for part in parts {
+                            if let hit = held.first(where: { same($0, part.cost) }) {
+                                hit.units += part.units
+                                if reducing { booked.append(Booked(lot: hit, take: abs(part.units))) }
+                            } else {
+                                held.append(Lot(units: part.units, currency: c, cost: part.cost))
+                            }
                         }
-                    }
-                    if reducing {
-                        p.booked = booked
-                        held.removeAll { abs($0.units) < 1e-9 }
+                        if reducing {
+                            p.booked = booked
+                            held.removeAll { abs($0.units) < 1e-9 }
+                        } else {
+                            p.augment = true
+                            // a lot bought with no number in its braces: its cost was worked out
+                            if let c = p.cost, c.perUnit == nil, c.total == nil, c.currency != nil { c.interpolated = true }
+                        }
+                    } else if let hit = held.first(where: { same($0, nil) }) {
+                        hit.units += u
                     } else {
-                        p.augment = true
-                        // a lot bought with no number in its braces: its cost was worked out
-                        if let c = p.cost, c.perUnit == nil, c.total == nil, c.currency != nil { c.interpolated = true }
+                        held.append(Lot(units: u, currency: c, cost: nil))
                     }
-                } else if let hit = held.first(where: { same($0, nil) }) {
-                    hit.units += u
-                } else {
-                    held.append(Lot(units: u, currency: c, cost: nil))
                 }
-                inv[p.account] = held
+                put(&inv[p.account, default: []])
             }
         }
         L.final = bal
         L.inventory = inv
+        stages.mark("book")
 
         // errors where they are, linked to the entry that starts on that line
         struct Place: Hashable { let file: String, line: Int }
@@ -240,7 +343,9 @@ private struct AdzukiAssembly {
             let entry = file.flatMap { f in line.flatMap { at[Place(file: f, line: $0)] } }
             return words.error(message: x.message, file: file, line: line, entry: entry)
         }
+        stages.mark("errors")
         buildRates(L)
+        stages.mark("rates")
         return L
     }
 
@@ -290,8 +395,6 @@ private struct AdzukiAssembly {
         return (out, automatic)
     }
 
-    mutating func source(_ s: Adzuki.SourceRange) -> SourceBytes? { sources[path(s.file)] }
-
     mutating func entry(_ d: Adzuki.Directive) -> Entry? {
         let type: EntryType
         switch d.kind {
@@ -310,9 +413,12 @@ private struct AdzukiAssembly {
         }
         let e: Entry
         var text = ""
+        var bytes: SourceBytes?
         if let s = d.source {
-            e = Entry(type: type, date: d.date, file: path(s.file), line: Int(s.firstLine), startLine: Int(s.firstLine) - 1, endLine: Int(s.lastLine) - 1)
-            text = source(s)?.slice(Int(s.start), Int(s.end)) ?? ""
+            let f = file(s.file)
+            bytes = f.bytes
+            e = Entry(type: type, date: d.date, file: f.path, line: Int(s.firstLine), startLine: Int(s.firstLine) - 1, endLine: Int(s.lastLine) - 1)
+            text = bytes?.slice(Int(s.start), Int(s.end)) ?? ""
             e.src = text
         } else if case .document = d.kind {
             e = Entry(type: type, date: d.date, file: root, line: 0, startLine: -1, endLine: -1)
@@ -335,8 +441,6 @@ private struct AdzukiAssembly {
         case let .transaction(flag, payee, narration, tags, links, postings):
             e.flag = flag; e.payee = payee ?? ""; e.hasPayee = payee != nil; e.narration = narration
             e.tags = Self.written(tags, "#", text); e.links = Self.written(links, "^", text)
-            var bytes: SourceBytes?
-            if let s = d.source { bytes = source(s) }
             e.postings = self.postings(postings, bytes)
         case let .event(kind, description): e.name = kind; e.eventDescription = description
         case let .query(name, queryString): e.name = name; e.query = queryString
@@ -461,6 +565,9 @@ final class Repo: Adzuki.FileSource, @unchecked Sendable {
         readText = read
     }
 
+    /// a file listed could not be read (not downloaded yet, say): a ledger kept loaded must read it again
+    private(set) var missed = false
+
     /// the texts read so far, by repository path
     var texts: [String: String] { lock.lock(); defer { lock.unlock() }; return kept }
 
@@ -481,7 +588,10 @@ final class Repo: Adzuki.FileSource, @unchecked Sendable {
         guard let p = inside(path), paths?.contains(p) ?? true else { throw Adzuki.SourceError.NotFound }
         if let t = texts[p] { return t }
         let text: String
-        do { text = try readText(p) } catch { throw Adzuki.SourceError.Other(message: error.localizedDescription) }
+        do { text = try readText(p) } catch {
+            lock.withLock { missed = true }
+            throw Adzuki.SourceError.Other(message: error.localizedDescription)
+        }
         lock.lock(); kept[p] = text; lock.unlock()
         return text
     }

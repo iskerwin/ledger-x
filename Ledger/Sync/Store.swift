@@ -155,6 +155,8 @@ enum Prefs {
 
     /// the entry form lives in its own object so typing only redraws the 记一笔 page
     let drafts = DraftModel()
+    /// the ledger adzuki keeps loaded for the everyday rebuild and the check before a save, so they re-read only the files a save changes
+    nonisolated let session = LedgerSession()
     @ObservationIgnored var draftWorkspace = DraftWorkspace()
     @ObservationIgnored var draftPersistenceTask: Task<Void, Never>?
     @ObservationIgnored var navigationContexts: [String: [String: NavigationPath]] = [:]
@@ -887,9 +889,9 @@ enum Prefs {
         guard gen == rebuildGen else { return }
         repoConfig = config
         let main = self.main
-        let receivable = self.receivable
+        let receivable = self.receivable, session = self.session
         let result: (Ledger, Derived, [SavedQuery])? = await Task.detached(priority: .userInitiated) {
-            let L = Store.loadWith(files: files, main: main, ops: ops, written: written)
+            let L = Store.loadWith(files: files, main: main, ops: ops, written: written, session: session)
             if L.txns.isEmpty && L.files.isEmpty { return nil }
             return (L, Derived(L, receivable: receivable), Store.ledgerQueries(L, files: files, ops: ops))
         }.value
@@ -935,6 +937,11 @@ enum Prefs {
     func writeData(_ path: String, data: Data, message: String, to destination: LedgerBackend) async throws {
         let ledgerID = cfg.id
         try await destination.writeData(path, data: data, message: message)
+        markWritten(path, ledger: ledgerID)
+    }
+
+    /// `path` is known to be in `ledger`'s repository (written, or read back from it) before the tree shows it
+    func markWritten(_ path: String, ledger ledgerID: String) {
         guard cfg.id == ledgerID else { return }
         if writtenData.ledger != ledgerID { writtenData = (ledgerID, []) }
         writtenData.paths.insert(path)
@@ -949,10 +956,11 @@ enum Prefs {
     }
 
     /// `written`: attachments already in the repository that `files` doesn't have yet (`writtenPaths`)
-    nonisolated static func loadWith(files: [String: String], main: String, ops: [Op], written: Set<String> = []) -> Ledger {
+    /// `session`: kept loaded between calls (the rebuild and the check before a save); without it, a full load
+    nonisolated static func loadWith(files: [String: String], main: String, ops: [Op], written: Set<String> = [], session: LedgerSession? = nil) -> Ledger {
         // every file in the repository, new ones from the queue too, for include "…/*.bean" and documents
         let all = { Array(Set(files.keys).union(ops.filter { $0.kind == .insert || $0.kind == .write }.map { $0.path }).union(written)) }
-        return loadLedger(root: main, listFiles: all) { path in
+        let read = { (path: String) throws -> String in
             var text = ""
             if let sha = files[path] {
                 guard let t = BlobCache.get(sha) else { throw GitHubError(status: 0, message: LS("离线状态：%@ 尚未下载", path)) }
@@ -960,24 +968,27 @@ enum Prefs {
             } else if path == main { throw GitHubError(status: 404, message: LS("仓库中未找到 %@", main)) }
             return try applyOps(text, path: path, ops: ops)
         }
+        if let session { return session.load(root: main, listFiles: all, readFile: read) }
+        return loadLedger(root: main, listFiles: all, readFile: read)
     }
 
     // MARK: - pre-commit check
 
     /// build the ledger with `ops` applied and ask the user about anything the change would break.
     /// Returns the ops to commit (marked `held` when kept on this device), or nil to go back and edit.
-    func review(_ ops: [Op]) async -> [Op]? {
+    /// `writing` are files written only once the check passes; the check counts them as in the repository.
+    func review(_ ops: [Op], writing: Set<String> = []) async -> [Op]? {
         let ledgerID = cfg.id
         // held changes that pass together with this one go out with it, in the same commit
         let heldGroups = Set(pending.compactMap { $0.held != nil ? $0.heldGroup : nil })
-        if !heldGroups.isEmpty, await issues(for: pending.filter { $0.held != nil } + ops).isEmpty {
+        if !heldGroups.isEmpty, await issues(for: pending.filter { $0.held != nil } + ops, writing: writing).isEmpty {
             guard cfg.id == ledgerID else { return nil }
             var out = ops
             if !out.isEmpty { out[0].releases = Array(heldGroups) }
             return out
         }
         guard cfg.id == ledgerID else { return nil }
-        let issues = await issues(for: ops)
+        let issues = await issues(for: ops, writing: writing)
         guard cfg.id == ledgerID else { return nil }
         if issues.isEmpty { return ops }
         Haptics.warning()
@@ -995,7 +1006,7 @@ enum Prefs {
 
     /// What the pre-commit check finds for `ops`, without asking anything. It compares the ledger as it
     /// will be on the server — pushable queue only, held and failed items left out — before and after.
-    func issues(for ops: [Op]) async -> [ChangeIssue] {
+    func issues(for ops: [Op], writing: Set<String> = []) async -> [ChangeIssue] {
         guard let tree = tree, !ops.isEmpty else { return [] }
         // renaming an account changes every key the check compares; nothing to learn from it
         if ops.allSatisfy({ $0.kind == .rename }) { return [] }
@@ -1003,13 +1014,15 @@ enum Prefs {
         let base = pending.filter { $0.failed == nil && $0.held == nil }
         let mine = Set(ops.map { $0.id })
         let after = base.filter { !mine.contains($0.id) } + ops.map { var o = $0; o.held = nil; return o }
-        let written = writtenPaths()
+        let written = writtenPaths().union(writing)
         let cachedBefore = L != nil && canReuseBuiltLedger(built: builtLedger, complete: builtLedgerComplete, files: files, ops: base) ? L : nil
+        // the session of the rebuild: it reads only the files `ops` change, and the rebuild after the save finds them read
+        let session = self.session
         return await Task.detached(priority: .userInitiated) {
             let timing = SaveTiming()
-            let b = cachedBefore ?? Store.loadWith(files: files, main: main, ops: base, written: written)
+            let b = cachedBefore ?? Store.loadWith(files: files, main: main, ops: base, written: written, session: session)
             timing.record(cachedBefore == nil ? "review-before-built" : "review-before-reused")
-            let a = Store.loadWith(files: files, main: main, ops: after, written: written)
+            let a = Store.loadWith(files: files, main: main, ops: after, written: written, session: session)
             timing.record("review-after-built")
             if a.txns.isEmpty && a.files.isEmpty { return [] }
             let result = reviewChange(before: b, after: a)

@@ -32,9 +32,9 @@ def where(meta):
 out = {"missing_commodities": [], "leafonly": [], "duplicates": [], "prices": [], "latest": {}}
 for e in errors:
     if isinstance(e, CheckCommodityError):
-        out["missing_commodities"].append(re.search(r"'(.+)'", e.message).group(1))
+        out["missing_commodities"].append(re.search(r"'([^']+)'", e.message).group(1))
     elif isinstance(e, LeafOnlyError):
-        out["leafonly"].append(re.search(r"'(.+)'", e.message).group(1))
+        out["leafonly"].append(re.search(r"'([^']+)'", e.message).group(1))
     elif isinstance(e, CompareError):
         other = e.message.split(" == ", 1)[1]
         f = re.search(r"'filename': '([^']+)', 'lineno': (\d+)", other)

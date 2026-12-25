@@ -34,9 +34,8 @@ final class DamagedLedgerTests: XCTestCase {
         XCTAssertEqual(load("2028-02-29 * \"Leap\"\n  Expenses:Food  1.00 CNY\n  Assets:Cash\n").txns.count, 1)
     }
 
-    /// A title missing its closing quote. Beancount reports it (and its lexer also swallows the next entry); here the
-    /// entry is reported and left out, and reading goes on from the next dated line, so nothing after it disappears.
-    /// Before, every line after it was joined into one string until a line with an odd number of quotes.
+    /// A title missing its closing quote. As Beancount 3.2.3 reads it, the string runs on to the next quote, in the
+    /// title of 01-03, and the rest of that line is an invalid token (`Shop"`): both entries are left out, 01-04 is read.
     func testAnUnclosedQuoteIsReportedAndTheRestIsStillRead() {
         let L = load("""
         2026-01-02 * "Shop" "Unclosed
@@ -49,8 +48,9 @@ final class DamagedLedgerTests: XCTestCase {
           Expenses:Food   7.00 CNY
           Assets:Cash
         """)
-        XCTAssertEqual(L.txns.map(\.date), ["2026-01-03", "2026-01-04"])
-        XCTAssertTrue(L.errors.contains { $0.line == 3 && $0.msg.contains("引号") })
+        XCTAssertEqual(L.txns.map(\.date), ["2026-01-04"])
+        XCTAssertEqual(L.errors.map(\.line), [6])
+        XCTAssertEqual(L.errors.map(\.msg), [Said.unrecognized("Shop\"")])
         // still at the end of the file
         let last = load("2026-01-05 * \"Shop\" \"Never closed\n  Expenses:Food   1.00 CNY\n  Assets:Cash\n")
         XCTAssertTrue(last.txns.isEmpty)

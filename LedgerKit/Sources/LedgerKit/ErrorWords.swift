@@ -36,5 +36,6 @@ enum Said {
     }
     static func includeUnexpanded(_ inc: String) -> String { tr("无法展开 include \"\(inc)\"", "Cannot expand include \"\(inc)\"") }
     static func includeNoMatch(_ inc: String) -> String { tr("include \"\(inc)\" 没有匹配的文件", "include \"\(inc)\" matches no file") }
+    static func pythonPlugin(_ name: String) -> String { tr("插件 \(name) 是 Python 写的，App 不运行它", "Plugin \(name) is Python, which the app does not run") }
     static func unrecognized(_ text: String) -> String { tr("无法识别：\(text)", "Unrecognized: \(text)") }
 }
