@@ -20,6 +20,16 @@
       "versions": [
         {
           "version": "1.0.19",
+          "buildVersion": "82.1",
+          "date": "2026-12-25T06:06:55Z",
+          "localizedDescription": "# Ledger X 1.0.19 预览\n\n版本 1.0.19 · 构建 82.1 · adzuki-edit 9c30c58 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
+          "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa",
+          "size": 12740151,
+          "minOSVersion": "17.0",
+          "sha256": "e13ee9f92b60eb2cc7256d404a07856ede6b02c9c7a5feca66fe165f9ba30b36"
+        },
+        {
+          "version": "1.0.19",
           "buildVersion": "82",
           "date": "2026-12-04T16:30:04Z",
           "localizedDescription": "# Ledger X 1.0.19 开发版\n\n版本 1.0.19 · 构建 82 · main e14a18a 。\n\n## 修复\n\n- 余额核对的日期和信用卡账单对齐：账单日 / 核对日是账单包含的最后一天，账单日结束后的第二天才提示核对，写入第二天的余额断言，即账单日日终的余额。以前在账单日当天写当天的断言，Beancount 在当天开始时检查，账单日当天的交易（如信用卡当天的利息）没算进去，断言金额与信用卡页的本期应还对不上。以前按旧日期写的当期断言不算数，这一期会再提示核对一次；月末核对的账户把核对日设为 31（按当月最后一天算）。",
@@ -27,16 +37,6 @@
           "size": 12618432,
           "minOSVersion": "17.0",
           "sha256": "666853a219e993dbd2f2ab315dac2ee90268d428f853e8e2dc1597338e1be61b"
-        },
-        {
-          "version": "1.0.18",
-          "buildVersion": "81.1",
-          "date": "2026-12-03T19:34:21Z",
-          "localizedDescription": "# Ledger X 1.0.18 预览\n\n版本 1.0.18 · 构建 81.1 · fix/statement-day-reconcile 39e2e18 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
-          "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa",
-          "size": 12618441,
-          "minOSVersion": "17.0",
-          "sha256": "9a7fc606458f712d660c9681e1dc1b48037b6408e4a4e836c094ad78fc48bb5a"
         },
         {
           "version": "1.0.18",
@@ -228,10 +228,10 @@
         }
       },
       "version": "1.0.19",
-      "versionDate": "2026-12-04T16:30:04Z",
-      "versionDescription": "# Ledger X 1.0.19 开发版\n\n版本 1.0.19 · 构建 82 · main e14a18a 。\n\n## 修复\n\n- 余额核对的日期和信用卡账单对齐：账单日 / 核对日是账单包含的最后一天，账单日结束后的第二天才提示核对，写入第二天的余额断言，即账单日日终的余额。以前在账单日当天写当天的断言，Beancount 在当天开始时检查，账单日当天的交易（如信用卡当天的利息）没算进去，断言金额与信用卡页的本期应还对不上。以前按旧日期写的当期断言不算数，这一期会再提示核对一次；月末核对的账户把核对日设为 31（按当月最后一天算）。",
-      "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa",
-      "size": 12618432
+      "versionDate": "2026-12-25T06:06:55Z",
+      "versionDescription": "# Ledger X 1.0.19 预览\n\n版本 1.0.19 · 构建 82.1 · adzuki-edit 9c30c58 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
+      "downloadURL": "https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa",
+      "size": 12740151
     }
   ],
   "news": []
