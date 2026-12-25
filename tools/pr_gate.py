@@ -25,8 +25,6 @@ def main(argv):
     # Dev's executor: the same schemes, phase limits, per-test allowance and streamed logs.
     os.environ['LEDGER_COMMAND'] = 'dev'
     proof = dev_scope.validate(plan)
-    if dev_scope.needs_mac_build(plan['paths']):
-        ship.build_mac()
     if ship.git('rev-parse', 'HEAD') != sha or ship.git('status', '--porcelain'):
         raise ship.Failure('测试期间源码有变化，未留下 PR 测试记录')
     ship.write_json(PROOF, dict(proof, schema=1, source_sha=sha, tree=ship.git('rev-parse', f'{sha}^{{tree}}')))

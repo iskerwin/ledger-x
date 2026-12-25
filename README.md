@@ -13,7 +13,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/iOS-17%2B-1f6f4a?style=flat-square" alt="iOS 17+">
-  <img src="https://img.shields.io/badge/iPhone%20%C2%B7%20iPad%20%C2%B7%20Mac-1f6f4a?style=flat-square" alt="iPhone, iPad and Mac">
+  <img src="https://img.shields.io/badge/iPhone%20%C2%B7%20iPad-1f6f4a?style=flat-square" alt="iPhone and iPad">
   <img src="https://img.shields.io/badge/SwiftUI-native-1f6f4a?style=flat-square" alt="Native SwiftUI">
   <img src="https://img.shields.io/badge/Beancount-plain%20text-1f6f4a?style=flat-square" alt="Beancount plain text">
   <img src="https://img.shields.io/badge/English%20%2F%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-1f6f4a?style=flat-square" alt="English and Simplified Chinese">
@@ -66,12 +66,6 @@ Mirror  https://gh-proxy.com/https://raw.githubusercontent.com/iskerwin/ledger-x
 ```text
 GitHub  https://raw.githubusercontent.com/iskerwin/ledger-x/ipa/release.json
 Mirror  https://gh-proxy.com/https://raw.githubusercontent.com/iskerwin/ledger-x/ipa/mirror/release.json
-```
-
-**Mac**: run this to install or update to the latest release (requires macOS 14 or later; the package is not notarized by Apple). Mac builds of development and preview versions are attached to their release pages
-
-```sh
-curl -fL https://github.com/iskerwin/ledger-x/releases/download/mac/LedgerMac.zip -o /tmp/LedgerMac.zip && ditto -x -k /tmp/LedgerMac.zip /Applications && open "/Applications/Ledger X.app"
 ```
 
 What changed in each version, and how it was verified, is in [Releases](https://github.com/iskerwin/ledger-x/releases).

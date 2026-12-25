@@ -101,8 +101,8 @@ struct GuideView: View {
                "Clear at the top right of the full form empties the page in one tap (the date stays); when editing an entry it's Revert, back to the entry as it was. Undo is on the banner. A split or text entry that isn't finished doesn't keep you there: switch type or go back to Quick entry, and it's kept for when you switch back."),
             tr("常用交易：近期重复出现的交易会列在卡片顶部，固定金额的点「入账」一步记好，提示条上可以撤销。",
                "Frequent entries appear at the top of the card; ones with a fixed amount are saved with one tap on Save, with undo on the banner."),
-            tr("宫格的图标、名称、顺序可以在「⋯」→ 分类图标与排序里改，或长按某个分类。存在账本的 ledger-x.json 里，手机和 Mac 看到的一样；科目本身不变。",
-               "Change the grid's icons, names and order under ⋯ → Category icons & order, or hold a category. Kept in the ledger's ledger-x.json, so the phone and the Mac show the same; the accounts themselves don't change."),
+            tr("宫格的图标、名称、顺序可以在「⋯」→ 分类图标与排序里改，或长按某个分类。存在账本的 ledger-x.json 里，每台设备看到的一样；科目本身不变。",
+               "Change the grid's icons, names and order under ⋯ → Category icons & order, or hold a category. Kept in the ledger's ledger-x.json, so every device shows the same; the accounts themselves don't change."),
         ]),
         Topic(symbol: "square.split.2x1", title: tr("组合付款与优惠", "Several accounts and discounts"), points: [
             tr("一笔支出由几个账户一起付：点付款账户 →「组合付款…」，添加其他账户和各自金额，选的付款账户付余下的部分。",
@@ -233,8 +233,6 @@ struct GuideView: View {
                "Swipe the month bar to change the month; in the currency panel, press and hold a currency to see only that one, again to undo."),
         ]),
         Topic(symbol: "laptopcomputer", title: tr("在电脑上编辑", "Editing on a computer"), points: [
-            tr("Mac 版的用法在 Mac App 的「帮助 › Ledger X 使用指南」里。",
-               "How to use the Mac app is in its Help › Ledger X Guide."),
             tr("改之前先 git pull，改完 git push；回到 App 下拉刷新就能看到。",
                "git pull before editing and git push after; pull to refresh in the app to see it."),
             tr("App 认得的写法（元数据、标签、链接）见项目里的「账本写法参考」；照着写，App 和 Fava、bean-check 都能识别。",

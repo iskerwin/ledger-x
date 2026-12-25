@@ -91,67 +91,11 @@ class SmallBuildTests(unittest.TestCase):
             except ship.Failure:
                 return 1, pr_gate.PROOF.exists()
 
-    def test_pr_gate_compiles_the_mac_app_when_its_sources_change(self):
+    def test_pr_gate_never_compiles_the_retired_mac_app(self):
+        commands = []
         for path in ('LedgerMac/LedgerMacApp.swift', 'LedgerKit/Sources/LedgerKit/Build.swift', 'project.yml'):
-            commands = []
             self.assertEqual(self.gate_with([path], lambda cmd, **_: commands.append(cmd)), (0, True))
-            builds = [cmd for cmd in commands if cmd[0] == 'xcodebuild']
-            self.assertEqual(len(builds), 1, path)
-            self.assertEqual(builds[0][builds[0].index('-scheme') + 1], 'LedgerMac')
-
-    def test_pr_gate_skips_the_mac_build_for_changes_that_cannot_reach_it(self):
-        commands = []
-        self.assertEqual(self.gate_with(['Ledger/Views/CalendarView.swift', 'docs/a.md'], lambda cmd, **_: commands.append(cmd)), (0, True))
         self.assertEqual(commands, [])
-
-    def test_a_failed_mac_build_fails_the_gate_and_leaves_no_proof(self):
-        def run(cmd, **_):
-            if cmd[0] == 'xcodebuild':
-                raise ship.Failure('Mac 编译失败')
-        self.assertEqual(self.gate_with(['LedgerMac/LedgerMacApp.swift'], run), (1, False))
-
-
-class MacBuildTests(unittest.TestCase):
-    def build(self, version, build, written):
-        commands = []
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            def run(cmd, **_):
-                commands.append(cmd)
-                if cmd[0] == 'codesign':
-                    info = root / ship.MAC_APP / 'Contents/Info.plist'
-                    info.parent.mkdir(parents=True)
-                    info.write_bytes(ship.plistlib.dumps(written))
-            with patch.object(ship, 'ROOT', root), patch.object(ship, 'run', side_effect=run), patch.object(ship, 'step'):
-                ship.build_mac(version, build, root / 'out.zip')
-        return next(cmd for cmd in commands if cmd[0] == 'xcodebuild')
-
-    def test_the_mac_app_carries_the_ipa_version_and_build(self):
-        cmd = self.build('1.0.17', '69', dict(CFBundleShortVersionString='1.0.17', CFBundleVersion='69'))
-        self.assertIn('MARKETING_VERSION=1.0.17', cmd)
-        self.assertIn('CURRENT_PROJECT_VERSION=69', cmd)
-        self.assertEqual(cmd[cmd.index('-scheme') + 1], 'LedgerMac')
-
-    def test_a_mac_app_with_other_numbers_is_not_published(self):
-        with self.assertRaises(ship.Failure):
-            self.build('1.0.17', '69', dict(CFBundleShortVersionString='1.0.17', CFBundleVersion='1'))
-
-    def test_the_gate_builds_it_without_numbers(self):
-        commands = []
-        with patch.object(ship, 'run', side_effect=lambda cmd, **_: commands.append(cmd)), patch.object(ship, 'step'):
-            ship.build_mac()
-        build = next(cmd for cmd in commands if cmd[0] == 'xcodebuild')
-        self.assertFalse(any(arg.startswith(('MARKETING_VERSION=', 'CURRENT_PROJECT_VERSION=')) for arg in build))
-
-    def test_the_gate_builds_it_for_every_path_that_reaches_it(self):
-        self.assertTrue(dev_scope.needs_mac_build(['LedgerMac/a.swift']) and dev_scope.needs_mac_build(['LedgerKit/Sources/a.swift'])
-                        and dev_scope.needs_mac_build(['LedgerKit/Package.swift']) and dev_scope.needs_mac_build(['project.yml']))
-        self.assertFalse(dev_scope.needs_mac_build(['Ledger/Views/CalendarView.swift', 'docs/a.md']))
-
-    def test_no_workflow_publishes_a_mac_app_of_its_own(self):
-        workflows = Path(__file__).resolve().parents[2] / '.github/workflows'
-        self.assertFalse((workflows / 'mac.yml').exists())
-        self.assertFalse(any('mac_release' in path.read_text() for path in workflows.glob('*.yml')))
 
 
 if __name__ == '__main__':
