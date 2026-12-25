@@ -4,8 +4,11 @@ import XCTest
 /// LedgerKit built with adzuki (tools/adzuki/release.json pins the release): what the adapter adds to adzuki's reading
 /// (includes, the app's words for errors). What a ledger comes to is checked against Beancount in GoldenTests.
 final class AdzukiLoadTests: XCTestCase {
-    func testLinked() {
-        XCTAssertEqual(adzukiVersion(), "0.6.0-m2")
+    /// the library linked is the one release.json names
+    func testLinked() throws {
+        let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+        let pinned = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("tools/adzuki/release.json")))
+        XCTAssertEqual((pinned as? [String: String])?["tag"], "v" + adzukiVersion())
     }
 
     /// as `loadSet`: no file list, so includes are read by name

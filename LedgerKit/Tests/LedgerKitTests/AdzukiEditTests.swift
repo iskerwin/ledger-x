@@ -315,7 +315,8 @@ final class AdzukiEditTests: XCTestCase {
                   same("balance", t, insertBalance(t, op), Before.insertBalance(t, op)),
                   same("account", t, renameAccount(t, from: from, to: to), Before.renameAccount(t, from: from, to: to)),
                   same("payee", t, renamePayee(t, from: payee, to: payee2), Before.renamePayee(t, from: payee, to: payee2)) else { return XCTFail("text \(n)") }
-            XCTAssertEqual(countAccount(t, from), Before.countAccount(t, from))
+            // no name: the old count took every gap between words, though a rename from "" did nothing; now 0
+            XCTAssertEqual(countAccount(t, from), from.isEmpty ? 0 : Before.countAccount(t, from))
             XCTAssertEqual(countPayee(t, payee), Before.countPayee(t, payee))
         }
         // each kind of edit was really made, often
