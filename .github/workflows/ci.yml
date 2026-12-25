@@ -81,8 +81,6 @@ jobs:
           path: |
             *-tests.log
             demo-build.log
-            mac-build.log
-            LedgerMac.zip
             interaction-tests*.xcresult/
   # selected tests only; the full suite (weekly, or manual with nothing selected) is the full job below
   test:
