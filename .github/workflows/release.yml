@@ -84,3 +84,9 @@ jobs:
         with:
           cache_epoch: ${{ vars.LEDGER_CACHE_EPOCH || '1' }}
           adzuki_token: ${{ secrets.ADZUKI_TOKEN }}
+      # iskerwin/apps 每小时也会自己合并一次：触发失败只是晚一点，不算发布失败
+      - name: Refresh the shared IPA source
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.APPS_TOKEN }}
+        run: gh workflow run merge.yml -R iskerwin/apps
