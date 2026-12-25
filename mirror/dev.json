@@ -20,6 +20,16 @@
       "versions": [
         {
           "version": "1.0.19",
+          "buildVersion": "83",
+          "date": "2026-12-25T17:55:48Z",
+          "localizedDescription": "# Ledger X 1.0.19 开发版\n\n版本 1.0.19 · 构建 83 · main a4af678 。\n\n## 修复\n\n- 小于 0.000001 的数（如 0.0000001、0.00000015）写入账本时不再变成 0.00：以前位数按 JS 的指数写法（`1e-7`）算，没有小数位；现在照原数写出，最多 10 位小数。\n\n## 改进\n\n- 读账、记账和校验改由 adzuki 完成，结果与 Beancount 3.2.3 一致：报错的条目、位置和余额与电脑上 bean-check 相同，没列出中文提示的错误显示 Beancount 原文；`check_closing` 插件也会执行（`closing: TRUE` 的次日检查余额为零）；记不了账的交易（如 AVERAGE 减仓、找不到批次）照 Beancount 留在列表里、不计入余额。\n- 保存前的检查、保存或同步后重新读账都只重读改动过的文件，从第一处改动的条目起重新记账，不再每次整本重读。\n- 停用 Mac 版：从这一版起不再编译和发布 Mac App，也不再更新安装命令。已经装好的 Mac 版还能打开，但不会再有新版本。手机和 iPad 不受影响。",
+          "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa?v=1.0.19-83",
+          "size": 12739634,
+          "minOSVersion": "17.0",
+          "sha256": "7956d1a89ffa44f189845f32c8ee2ffc7ac011e99bfe43c2036bf4606f47c7ae"
+        },
+        {
+          "version": "1.0.19",
           "buildVersion": "82.1",
           "date": "2026-12-25T06:06:55Z",
           "localizedDescription": "# Ledger X 1.0.19 预览\n\n版本 1.0.19 · 构建 82.1 · adzuki-edit 9c30c58 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
@@ -27,16 +37,6 @@
           "size": 12740151,
           "minOSVersion": "17.0",
           "sha256": "e13ee9f92b60eb2cc7256d404a07856ede6b02c9c7a5feca66fe165f9ba30b36"
-        },
-        {
-          "version": "1.0.19",
-          "buildVersion": "82",
-          "date": "2026-12-04T16:30:04Z",
-          "localizedDescription": "# Ledger X 1.0.19 开发版\n\n版本 1.0.19 · 构建 82 · main e14a18a 。\n\n## 修复\n\n- 余额核对的日期和信用卡账单对齐：账单日 / 核对日是账单包含的最后一天，账单日结束后的第二天才提示核对，写入第二天的余额断言，即账单日日终的余额。以前在账单日当天写当天的断言，Beancount 在当天开始时检查，账单日当天的交易（如信用卡当天的利息）没算进去，断言金额与信用卡页的本期应还对不上。以前按旧日期写的当期断言不算数，这一期会再提示核对一次；月末核对的账户把核对日设为 31（按当月最后一天算）。",
-          "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa?v=1.0.19-82",
-          "size": 12618432,
-          "minOSVersion": "17.0",
-          "sha256": "666853a219e993dbd2f2ab315dac2ee90268d428f853e8e2dc1597338e1be61b"
         },
         {
           "version": "1.0.18",
@@ -228,10 +228,10 @@
         }
       },
       "version": "1.0.19",
-      "versionDate": "2026-12-25T06:06:55Z",
-      "versionDescription": "# Ledger X 1.0.19 预览\n\n版本 1.0.19 · 构建 82.1 · adzuki-edit 9c30c58 。\n\n只做了静态检查、工具测试和 Release 编译，没有经过 PR 检查或开发版测试；用于在手机上确认修复效果，不能转正。合并后的开发版构建号更大，会直接覆盖安装。",
-      "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/preview/Ledger.ipa?v=1.0.19-82.1",
-      "size": 12740151
+      "versionDate": "2026-12-25T17:55:48Z",
+      "versionDescription": "# Ledger X 1.0.19 开发版\n\n版本 1.0.19 · 构建 83 · main a4af678 。\n\n## 修复\n\n- 小于 0.000001 的数（如 0.0000001、0.00000015）写入账本时不再变成 0.00：以前位数按 JS 的指数写法（`1e-7`）算，没有小数位；现在照原数写出，最多 10 位小数。\n\n## 改进\n\n- 读账、记账和校验改由 adzuki 完成，结果与 Beancount 3.2.3 一致：报错的条目、位置和余额与电脑上 bean-check 相同，没列出中文提示的错误显示 Beancount 原文；`check_closing` 插件也会执行（`closing: TRUE` 的次日检查余额为零）；记不了账的交易（如 AVERAGE 减仓、找不到批次）照 Beancount 留在列表里、不计入余额。\n- 保存前的检查、保存或同步后重新读账都只重读改动过的文件，从第一处改动的条目起重新记账，不再每次整本重读。\n- 停用 Mac 版：从这一版起不再编译和发布 Mac App，也不再更新安装命令。已经装好的 Mac 版还能打开，但不会再有新版本。手机和 iPad 不受影响。",
+      "downloadURL": "https://gh-proxy.com/https://github.com/iskerwin/ledger-x/releases/download/dev/Ledger.ipa?v=1.0.19-83",
+      "size": 12739634
     }
   ],
   "news": []
